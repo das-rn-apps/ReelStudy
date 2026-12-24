@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
   Alert,
-  Linking,
   Modal,
   Pressable,
   Share,
@@ -81,25 +80,15 @@ export const ReelOverlay = React.memo(function ReelOverlay({
 
   const handleReport = useCallback(async () => {
     setMenuVisible(false);
-    const subjectLine = encodeURIComponent(`StudyReels Report: ${videoId}`);
-    const body = encodeURIComponent(
-      `Reporting issue with video "${title}" (${watchUrl}).\n\nIssue:`
-    );
-    const mailtoUrl = `mailto:support@studyreels.local?subject=${subjectLine}&body=${body}`;
     try {
-      const canMail = await Linking.canOpenURL(mailtoUrl);
-      if (canMail) {
-        await Linking.openURL(mailtoUrl);
-      } else {
-        await Share.share({
-          message: `StudyReels video report: "${title}" (${watchUrl})`,
-          title: 'Report video',
-        });
-      }
+      await Share.share({
+        title: `Report StudyReels video: ${videoId}`,
+        message: `StudyReels Video Report\nTitle: ${title}\nYouTube ID: ${videoId}\nURL: ${watchUrl}\nReason: `,
+      });
     } catch {
       Alert.alert(
         'Report video',
-        `To report "${title}", share or note the YouTube ID: ${videoId}.`
+        `Share unavailable. You can note YouTube ID "${videoId}" (${watchUrl}) to report this reel.`
       );
     }
   }, [title, videoId, watchUrl]);

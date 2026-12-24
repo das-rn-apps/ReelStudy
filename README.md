@@ -59,11 +59,11 @@ Download and install the generated APK directly on an Android device (no Play St
 
 1. Open `src/data/videos.ts`.
 2. Pick a YouTube video and copy its 11-character video ID from the URL (`https://www.youtube.com/watch?v=<ID>`).
-3. Verify the video allows embedding by opening or curling YouTube's zero-key oEmbed endpoint:
+3. Verify every video ID in the catalog allows embedding by running the repo script (which checks uniqueness, 11-character ID format, and YouTube's zero-key oEmbed HTTP 200 response, and exits non-zero if any ID fails):
    ```bash
-   curl -s -o /dev/null -w "%{http_code}\n" "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=<ID>&format=json"
+   node scripts/verify-catalog.mjs
    ```
-   It **must return HTTP 200**. Videos returning 401, 403, or 404 (deleted, private, or embedding disabled) must not be added.
+   Videos returning HTTP 401, 403, or 404 (deleted, private, or embedding disabled) or an invalid JSON payload must not be added.
 4. Append an entry to `STUDY_REELS` using `getYouTubeThumbnailUrl('<ID>')` and one of the 8 subjects (`Math`, `Physics`, `Chemistry`, `Biology`, `Coding`, `History`, `English`, `Exam Prep`).
 5. Subject counts on the Subjects tab update automatically.
 
@@ -87,7 +87,10 @@ StudyReels never uses YouTube Data API v3 or a client-side API key:
 - **Preload window & single player**: `src/hooks/use-active-reel.ts` tracks the active index and scroll direction, mounting players only for the active reel + 1 behind + up to 3 ahead (max 5 total), with a 120ms settle debounce so rapid flinging cancels stale preloads.
 - **Progress bar**: Polls `getCurrentTime()` and `getDuration()` on the active player at ~4 Hz (250ms) and stops immediately when paused, inactive, or backgrounded.
 - **Shared filtered feed**: Subjects and Saved push onto `src/app/feed.tsx`, which wraps the same `ReelFeed` component and preserves the main Feed tab's scroll position.
-- **More menu**: Uses a plain React Native `Modal` (`Copy link` via `expo-clipboard`, `Report` via `mailto:` or native share fallback) — no bottom-sheet library.
+- **Offline banner**: Implemented using `@react-native-community/netinfo` (`11.4.1` in `package.json`, not `expo-network`) via `src/hooks/use-network-status.ts` (`NetInfo.fetch()` + `addEventListener` checking `isConnected` and `isInternetReachable`).
+- **React 19 dependency pinning**: `react-dom` is pinned to `19.1.0` in `package.json` to match `react@19.1.0` so `expo-router@6.0.24`'s optional `@radix-ui/*` web peer does not pull in `react-dom@19.3.1` and trigger an `ERESOLVE` peer conflict (no `--legacy-peer-deps` or `--force` used).
+- **More menu**: Uses a plain React Native `Modal` with two actions: `Copy link` (via `expo-clipboard`) and `Report` (opens the native OS share sheet via `Share.share` with a pre-filled template containing the video title, YouTube ID, watch URL, and a `Reason:` line — no placeholder `mailto:` address and no backend). No bottom-sheet library is used.
+- **Repository rules**: See [AGENTS.md](./AGENTS.md) for enforced session constraints (no direct YouTube stream extraction, no client-side YouTube API key, every catalog ID must pass oEmbed HTTP 200 before commit, and no `--legacy-peer-deps`/`--force` workarounds).
 - **Accessibility**: All controls meet the 44x44 minimum touch target and provide `accessibilityRole`/`accessibilityLabel`. When `AccessibilityInfo.isReduceMotionEnabled` is on, heart burst animation, 300ms play/pause flash, and haptics are disabled.
 - **Storage keys** (`src/storage/local.ts`):
   - `studyreels:likes:v1`
@@ -103,17 +106,23 @@ StudyReels never uses YouTube Data API v3 or a client-side API key:
 - No search or recommendation engine (by design — keeps the MVP zero-key and zero-backend).
 - No user accounts or cross-device sync (all state is stored locally on the device).
 - YouTube embed availability depends on the video owner's settings and WebView Referer/Origin policies; blocked/unavailable videos show a thumbnail fallback with **Tap to retry** and **Open on YouTube**.
-- Reporting opens the device mail client or share sheet rather than submitting to a backend.
+- Reporting opens the native share sheet with a pre-filled report template (`Title`, `YouTube ID`, `URL`, `Reason: `) rather than submitting to a backend or hardcoded email inbox.
 
 ---
 
 ## Verification
 
 ### Checks executed during build
-- **Catalog oEmbed verification**: Scripted HTTP check against `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={id}&format=json` for all 28 unique IDs in `src/data/videos.ts` — **28/28 returned HTTP 200** with non-empty `title` and `author_name`.
-- **Dependency alignment**: Pinning `react-dom` via `npx expo install react-dom` resolved the `expo-router` optional peer mismatch (`react-dom@19.3.1` vs `react@19.1.0`) so `react-native-youtube-iframe@2.4.1` installed cleanly with no `--legacy-peer-deps` or `--force`.
-- **TypeScript**: `npx tsc --noEmit` (run again after final edits; see build summary).
-- **Expo diagnostics**: `npx expo-doctor` (see build summary).
+- **Catalog oEmbed verification** (`node scripts/verify-catalog.mjs`, exit code `0`):
+  `Summary: 28/28 unique video IDs passed oEmbed HTTP 200 (0 failure(s)).`
+- **React / React DOM alignment** (`npm ls react react-dom`, exit code `0`):
+  All resolved entries are deduped to `react@19.1.0` and `react-dom@19.1.0` with zero invalid peers.
+- **TypeScript** (`npx tsc --noEmit`, exit code `0`):
+  PASS — 0 errors (no output).
+- **Expo diagnostics** (`npx expo-doctor`, exit code `0`):
+  `Running 18 checks on your project...` / `18/18 checks passed. No issues detected!`
+- **API key check** (case-sensitive scan for `AIza` across `src/` and `package.json`):
+  PASS — 0 matches (`NO_MATCHES_FOUND`).
 
 ### Manual verification required on a physical device (Expo Go)
 Static checks cannot verify runtime behavior. Test these on Android/iOS in Expo Go before shipping:
@@ -125,4 +134,4 @@ Static checks cannot verify runtime behavior. Test these on Android/iOS in Expo 
 6. **Persistence across restart**: Like and bookmark a reel, change Settings toggles (`Autoplay next reel`, `Muted start`, `Dark mode`), force-close Expo Go, reopen, and verify all state persists.
 7. **Subjects & Saved filtered feeds**: Open a subject and a saved reel; confirm `/feed` opens at the right reel, back returns to the tab, and the main Feed tab kept its scroll position.
 8. **Offline & error fallbacks**: Enable Airplane Mode and confirm the offline banner appears and failed videos show the thumbnail fallback + **Tap to retry** + **Open on YouTube** (never a blank black screen). Temporarily test an embed-disabled ID (e.g., `kBTd9--9VMI`, which returned oEmbed 403 during build) to confirm the error card appears.
-9. **Share & More modal**: Tap **Share** (native share sheet shows YouTube link), tap **More → Copy link** (pastes valid URL), and **More → Report** (opens mail or share sheet).
+9. **Share & More modal**: Tap **Share** (native share sheet shows YouTube link), tap **More → Copy link** (pastes valid URL), and **More → Report** (opens native share sheet with the pre-filled report template).
