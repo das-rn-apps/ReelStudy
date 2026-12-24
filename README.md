@@ -130,6 +130,7 @@ In **Google Cloud Console → APIs & Services → Credentials → your API key**
 - Client-side API key is extractable from the app bundle (mitigate with Google Cloud restrictions; serverless proxy is the future upgrade path).
 - `videoEmbeddable=true` reduces embed failures but does not guarantee every returned video plays in WebView; blocked/unavailable videos show thumbnail + **Tap to retry** + **Open on YouTube**.
 - The **More** menu provides `Copy link` only (no Report action and no backend).
+- A system-level floating button from Android Accessibility settings can overlap the filter bar; this is outside the app's control.
 
 ---
 
