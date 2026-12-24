@@ -1,12 +1,14 @@
-import React from 'react';
-import { StatusBar } from 'expo-status-bar';
+import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { StatusBar } from 'expo-status-bar';
 import { ReelFeed } from '@/components/reel-feed';
-import { STUDY_REELS } from '@/data/videos';
+import { useStudyReelsContext } from '@/context/study-reels-context';
+import { useApiFeed } from '@/hooks/use-api-feed';
 
 export default function FeedScreen() {
   const [focused, setFocused] = useState(true);
+  const { selectedExamFilter, setExamFilter } = useStudyReelsContext();
+  const feed = useApiFeed(selectedExamFilter);
 
   useFocusEffect(
     useCallback(() => {
@@ -18,7 +20,19 @@ export default function FeedScreen() {
   return (
     <>
       {focused ? <StatusBar style="light" /> : null}
-      <ReelFeed videos={STUDY_REELS} />
+      <ReelFeed
+        videos={feed.videos}
+        loading={feed.loading}
+        error={feed.error}
+        fromCache={feed.fromCache}
+        cacheAgeMs={feed.cacheAgeMs}
+        quotaReached={feed.quotaReached}
+        feedKey={feed.feedKey}
+        onRetry={feed.retry}
+        showExamFilterBar
+        selectedExamFilter={selectedExamFilter}
+        onSelectExamFilter={setExamFilter}
+      />
     </>
   );
 }

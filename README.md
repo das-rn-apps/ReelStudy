@@ -1,11 +1,12 @@
 # StudyReels
 
-A compact, TikTok/Reels-style vertical feed for students to watch curated short educational YouTube videos. Built with **Expo SDK 54**, **React Native 0.81**, **React 19**, and **TypeScript (strict)**.
+A compact, TikTok/Reels-style vertical feed for students to watch short educational YouTube videos filtered by class or entrance exam. Built with **Expo SDK 58**, **React Native 0.88**, **React 19.3**, and **TypeScript (strict, `~6.0.3`)**.
 
 - **No backend, no server, no cloud database**
 - **No login, no accounts, no authentication**
-- **No API keys and no credit card required**
-- **Local-only persistence** via AsyncStorage
+- **No credit card or paid services required**
+- **YouTube Data API v3 `search.list` only** for feed discovery + **official IFrame embed** for playback
+- **Local-only persistence and caching** via AsyncStorage
 
 ---
 
@@ -13,125 +14,145 @@ A compact, TikTok/Reels-style vertical feed for students to watch curated short 
 
 - **Node.js** 18+ (tested with Node v24.13.0 / npm 11.6.2)
 - **Expo Go** app installed on a physical Android or iOS device
-- **Free Expo account** (only needed if you run EAS cloud builds)
+- **Google Cloud project** (free tier, no credit card required) with **YouTube Data API v3** enabled and an API key
 
 ---
 
 ## Commands
 
-### Install dependencies
+### 1. Install dependencies
 ```bash
 npm install
 ```
+> If adding Expo-compatible packages later, always use `npx expo install <package>` so SDK 58 versions stay aligned. Keep `@react-native-async-storage/async-storage` on `2.x`.
 
-> If adding Expo-compatible packages later, always use `npx expo install <package>` so SDK 54 versions stay aligned.
-
-### Start development server (Expo Go)
+### 2. Configure the YouTube API key
+Copy `.env.example` to `.env` (`.env` is gitignored — never commit it) and set your key:
 ```bash
-npx expo start
+cp .env.example .env
+# Edit .env:
+EXPO_PUBLIC_YOUTUBE_API_KEY=your_restricted_api_key_here
 ```
-Scan the QR code with Expo Go (Android) or the Camera app (iOS). To clear Metro cache after config changes:
+
+If launched without a key and with no cache, the app displays:
+> YouTube API key not configured. Add EXPO_PUBLIC_YOUTUBE_API_KEY to .env and restart Expo with: npx expo start -c
+
+### 3. Start development server (Development build / Expo Go)
 ```bash
 npx expo start -c
 ```
+Use `-c` after editing `.env` so Metro picks up `EXPO_PUBLIC_YOUTUBE_API_KEY`.
 
-### Static checks
+- **Device testing note (SDK 58 / Expo Go)**: Store Expo Go may not yet support SDK 58 on your device. Use a development build until SDK 58 Expo Go ships:
+  ```bash
+  npx eas-cli@latest build --platform android --profile development
+  ```
+  (Or run `npx expo run:android` / `npx expo run:ios` locally when native toolchains are installed.) Once SDK 58 Expo Go is available in the store, scan the QR code directly.
+
+### 4. Static checks
 ```bash
 npx tsc --noEmit
-npx expo-doctor
+npx expo-doctor@latest
+npm ls react react-dom
 ```
 
-### Android APK build (EAS free tier)
+### 5. Android APK build (EAS free tier)
 `eas.json` includes `development`, `preview` (Android APK), and `production` profiles.
 ```bash
 npx eas-cli@latest login
 npx eas-cli@latest build --platform android --profile preview
 ```
-Download and install the generated APK directly on an Android device (no Play Store account needed).
 
-### iOS notes
+### 6. iOS notes
 - **Development**: Use **Expo Go** on a physical iPhone (no Mac or paid Apple Developer account required).
 - **Standalone iOS build**: Use `npx eas-cli@latest build --platform ios --local` on a Mac, or sign locally in Xcode with a free Apple ID.
 
 ---
 
-## How to Add a New Reel
+## API Key Restrictions & Security Warning
 
-1. Open `src/data/videos.ts`.
-2. Pick a YouTube video and copy its 11-character video ID from the URL (`https://www.youtube.com/watch?v=<ID>`).
-3. Verify every video ID in the catalog allows embedding by running the repo script (which checks uniqueness, 11-character ID format, and YouTube's zero-key oEmbed HTTP 200 response, and exits non-zero if any ID fails):
-   ```bash
-   node scripts/verify-catalog.mjs
-   ```
-   Videos returning HTTP 401, 403, or 404 (deleted, private, or embedding disabled) or an invalid JSON payload must not be added.
-4. Append an entry to `STUDY_REELS` using `getYouTubeThumbnailUrl('<ID>')` and one of the 8 subjects (`Math`, `Physics`, `Chemistry`, `Biology`, `Coding`, `History`, `English`, `Exam Prep`).
-5. Subject counts on the Subjects tab update automatically.
+In **Google Cloud Console → APIs & Services → Credentials → your API key**:
+1. **Application restrictions**: Restrict the key to **Android apps** (package name `com.studyreels.app` + your SHA-1 fingerprint) and/or **iOS apps** (bundle ID `com.studyreels.app`).
+2. **API restrictions**: Select **Restrict key** and allow **YouTube Data API v3** only.
+
+> **Security warning**: Any `EXPO_PUBLIC_*` variable is embedded in the client app bundle and can still be extracted by a determined user. This is acceptable only for a small MVP/personal build protected by the restrictions above. The upgrade path for production is a free serverless proxy (e.g., Cloudflare Workers / Vercel Edge) that holds the key server-side and enforces rate limits — out of scope for this MVP.
 
 ---
 
-## Zero-Key YouTube Strategy
+## Quota, Caching & Filters
 
-StudyReels never uses YouTube Data API v3 or a client-side API key:
-- YouTube Data API v3 `search` has a separate 100-call/day bucket (other endpoints share 10,000 units/day), and any key bundled into a mobile app can be extracted and abused.
-- The feed reads from the static local catalog in `src/data/videos.ts` — **zero YouTube API calls are required** to browse or render the feed.
-- Video playback uses the official YouTube IFrame Player API via `react-native-youtube-iframe` v2.x inside `react-native-webview` (no direct stream extraction, no native YouTube app dependency).
-- Optional metadata enrichment (`src/hooks/use-oembed.ts`) uses the public zero-key oEmbed endpoint (`https://www.youtube.com/oembed?url=...&format=json`) and caches responses in AsyncStorage for 7 days (`studyreels:oembed:v1:{videoId}`). Playback never waits on oEmbed, and failures fall back silently to catalog metadata.
-- If a search or related-videos feature is ever added later, isolate it behind a feature flag and route it through a quota-protected proxy rather than embedding an API key in the client.
+- **Single endpoint**: Feed loading calls `GET https://www.googleapis.com/youtube/v3/search` (`part=snippet`, `type=video`, `maxResults=25`, `order=relevance`, `videoDuration=short`, `videoEmbeddable=true`, `safeSearch=moderate`, `regionCode=IN`, `relevanceLanguage=en`, plus `videoCategoryId=27` when configured). No `videos.list`, no `channels.list`, and no infinite scroll / pagination.
+- **Daily ceiling & per-PT-day latch**: YouTube's default `search.list` limit is 100 calls/day. StudyReels tracks calls globally under `studyreels:apiCalls:v1:{YYYY-MM-DD}` (incremented **before** issuing `fetch()`) and stops network calls at **90 / day**, showing `Daily quota reached — showing cached reels`. On HTTP `403 quotaExceeded`, a separate per-PT-day latch `studyreels:apiQuotaLatched:v1:{YYYY-MM-DD}` is set to `true` so it automatically resets on the next Pacific day without overwriting the call counter.
+- **Quota day is Pacific Time, matching Google's reset.** (`America/Los_Angeles` via `getPacificDayKey()` in `src/lib/youtube-config.ts`).
+- **Cache-first `missing_key` behavior**: Cache is always read before checking `EXPO_PUBLIC_YOUTUBE_API_KEY`. Valid or stale cached reels continue rendering without showing the key error UI; the `YouTube API key not configured` EmptyState appears only when no cache exists and no key is set.
+- **Zero-results state**: A fresh successful `search.list` response returning `0` items (`loading === false`, `error === null`, `fromCache === false`) shows `"No reels found for this filter"` / `"Try another Class/Exam or subject."` with a reset/back action. Offline cache misses keep `"Connect to internet to load reels"` + Retry.
+- **Per-filter cache TTL** (`studyreels:apifeed:v1:{filterKey}:{subjectKey}`):
+  - `all` filter: **12 hours**
+  - All class / entrance-exam filters: **6 hours**
+  - Stale-while-revalidate: cached items render immediately while refreshing silently in the background; if a refresh fails, cached items stay visible.
+- **HTTP error handling** (`src/lib/youtube-api.ts`):
+  - `429` (rate limit): transient; does **not** latch `quotaReached`; Retry allowed.
+  - `403` with reason `quotaExceeded` / `dailyLimitExceeded`: latches `quotaReached` for the current PT day key.
+  - `400/403` with reason `keyInvalid` or `403` with `accessNotConfigured`: shows API key setup/invalid empty state; does **not** latch.
+  - Generic `403` (e.g., IP/OEM/referrer block): shows HTTP 403 error state; does **not** latch.
+- **Deterministic thumbnails**: Always uses `https://img.youtube.com/vi/{videoId}/hqdefault.jpg` (zero extra API calls).
+- **Debug row & cache control**: Settings shows `API calls today: X / 90 (resets midnight PT)` and a **Clear API cache** button (clears `studyreels:apifeed:v1:*` and `studyreels:apiCalls:v1:*` locally; does **not** reset Google's server-side quota).
+
+### How to Change Filters or Region
+- Edit `EXAM_FILTERS` in [`src/data/filters.ts`](./src/data/filters.ts) to add, rename, or adjust queries and `videoCategoryId`. If `videoCategoryId: "27"` filters out too many results for a specific exam during real-device testing, remove it for that filter entry and note why here.
+- Edit `YOUTUBE_SEARCH_REGION_CODE` (`'IN'`) and `YOUTUBE_SEARCH_LANGUAGE` (`'en'`) in [`src/lib/youtube-config.ts`](./src/lib/youtube-config.ts) to change region or language in one place.
 
 ---
 
 ## Architecture Notes
 
-- **Vertical feed paging**: Uses `@shopify/flash-list` v2.0.2 (`pagingEnabled`, `snapToInterval`, `decelerationRate="fast"`, `disableIntervalMomentum`, `drawDistance={viewportHeight * 3}`, `getItemType={() => "video"}`). FlashList v2 removes `estimatedItemSize` and uses synchronous New Architecture layout measurement instead of `overrideItemLayout` for item sizing.
-  - **Device check required**: Verify single-swipe snapping on a physical Android device. If FlashList v2 paging overshoots or settles mid-item on hardware, switch `src/components/reel-feed.tsx` to `FlatList` (`pagingEnabled`, `getItemLayout`, `windowSize={3}`, `removeClippedSubviews`) and document the exception here.
-- **Preload window & single player**: `src/hooks/use-active-reel.ts` tracks the active index and scroll direction, mounting players only for the active reel + 1 behind + up to 3 ahead (max 5 total), with a 120ms settle debounce so rapid flinging cancels stale preloads.
-- **Progress bar**: Polls `getCurrentTime()` and `getDuration()` on the active player at ~4 Hz (250ms) and stops immediately when paused, inactive, or backgrounded.
-- **Shared filtered feed**: Subjects and Saved push onto `src/app/feed.tsx`, which wraps the same `ReelFeed` component and preserves the main Feed tab's scroll position.
-- **Offline banner**: Implemented using `@react-native-community/netinfo` (`11.4.1` in `package.json`, not `expo-network`) via `src/hooks/use-network-status.ts` (`NetInfo.fetch()` + `addEventListener` checking `isConnected` and `isInternetReachable`).
-- **React 19 dependency pinning**: `react-dom` is pinned to `19.1.0` in `package.json` to match `react@19.1.0` so `expo-router@6.0.24`'s optional `@radix-ui/*` web peer does not pull in `react-dom@19.3.1` and trigger an `ERESOLVE` peer conflict (no `--legacy-peer-deps` or `--force` used).
-- **More menu**: Uses a plain React Native `Modal` with two actions: `Copy link` (via `expo-clipboard`) and `Report` (opens the native OS share sheet via `Share.share` with a pre-filled template containing the video title, YouTube ID, watch URL, and a `Reason:` line — no placeholder `mailto:` address and no backend). No bottom-sheet library is used.
-- **Repository rules**: See [AGENTS.md](./AGENTS.md) for enforced session constraints (no direct YouTube stream extraction, no client-side YouTube API key, every catalog ID must pass oEmbed HTTP 200 before commit, and no `--legacy-peer-deps`/`--force` workarounds).
-- **Accessibility**: All controls meet the 44x44 minimum touch target and provide `accessibilityRole`/`accessibilityLabel`. When `AccessibilityInfo.isReduceMotionEnabled` is on, heart burst animation, 300ms play/pause flash, and haptics are disabled.
-- **Storage keys** (`src/storage/local.ts`):
-  - `studyreels:likes:v1`
-  - `studyreels:bookmarks:v1`
-  - `studyreels:watchHistory:v1` (capped at 200 entries)
-  - `studyreels:settings:v1`
-  - `studyreels:oembed:v1:{videoId}` (7-day TTL)
+- **Vertical feed paging**: Uses `@shopify/flash-list` `2.3.3` (`pagingEnabled`, `snapToInterval`, `decelerationRate="fast"`, `disableIntervalMomentum`, `drawDistance={viewportHeight * 3}`, `getItemType={() => "video"}`). FlashList v2 removes `estimatedItemSize` and uses synchronous New Architecture layout measurement instead of `overrideItemLayout` for item sizing.
+  - **Device check required**: Verify single-swipe snapping on a physical Android device after the SDK 58 bump. If FlashList v2 paging overshoots or settles mid-item on hardware, switch `src/components/reel-feed.tsx` to `FlatList` (`pagingEnabled`, `getItemLayout`, `windowSize={3}`, `removeClippedSubviews`) and document the exception here.
+- **YouTube player on RN 0.88**: Currently uses `react-native-youtube-iframe` (`2.4.1`). No `StyleSheet.absoluteFillObject` was found inside its built `lib/`, but RN 0.88 playback commands must be verified on a physical device; if playback breaks on hardware, switch to `react-native-youtube-bridge` v2.x (pre-approved fallback; do not patch `react-native-youtube-iframe` manually) and document the switch here.
+- **AsyncStorage**: Pinned at `2.2.0` (`2.x` safe default on SDK 58; do not bump to `3.x`).
+- **Expo Router 58**: Root layout (`src/app/_layout.tsx`) exports `unstable_settings = { anchor: '(tabs)' }` so deep links into `/feed` keep `(tabs)` as the anchor back destination.
+- **Global exam filter**: `selectedExamFilter` is persisted in `studyreels:examFilter:v1` and shown as a horizontal scrollable chip bar (`src/components/exam-filter-bar.tsx`) at the top of the Feed screen (never inside Settings). Switching chips aborts any in-flight fetch (`AbortController`), pauses/unmounts the active player, clears the feed, resets scroll to index 0, and loads the new filter's cache/API results.
+- **Per-filter status (not global)**: `fromCache`, `cacheAgeMs`, and `quotaReached` are returned per call by `src/hooks/use-api-feed.ts` rather than stored as single global values in context.
+- **Saved reels durability**: `studyreels:bookmarks:v1` stays a `string[]` of video IDs, while `studyreels:savedMeta:v1` stores a metadata snapshot written at bookmark time so saved reels still render after filter changes or API cache clears. Orphaned IDs lacking metadata stay visible with their raw ID, a **Remove** button, and a **Refresh info** button backed by zero-key YouTube oEmbed (no API quota cost).
+- **Offline banner**: Implemented using `@react-native-community/netinfo` (`12.0.1` in `package.json`, not `expo-network`) via `src/hooks/use-network-status.ts`.
+- **Preload window & progress bar**: Mounts players only for active + 1 behind + up to 3 ahead (max 5 total, 120ms debounce on rapid scroll). Polls `getCurrentTime()`/`getDuration()` at ~4 Hz (250ms) only while active, playing, ready, and foregrounded.
+- **More menu**: Plain React Native `Modal` with a single action: **`Copy link`** (via `expo-clipboard`). No Report action and no bottom-sheet library.
+- **React 19.3 dependency alignment**: `react` and `react-dom` are aligned at `19.3.0` (`@types/react` `~19.3.0`) to match Expo SDK 58 / React Native `0.88.2`.
+- **Repository rules**: See [AGENTS.md](./AGENTS.md) for all enforced session constraints.
 
 ---
 
 ## Known Limitations
 
-- No search or recommendation engine (by design — keeps the MVP zero-key and zero-backend).
-- No user accounts or cross-device sync (all state is stored locally on the device).
-- YouTube embed availability depends on the video owner's settings and WebView Referer/Origin policies; blocked/unavailable videos show a thumbnail fallback with **Tap to retry** and **Open on YouTube**.
-- Reporting opens the native share sheet with a pre-filled report template (`Title`, `YouTube ID`, `URL`, `Reason: `) rather than submitting to a backend or hardcoded email inbox.
+- One page per filter (`maxResults=25`); no infinite scroll or "load more" (protects the 100/day `search.list` bucket).
+- `search.list` (`part=snippet`) does not return exact video duration labels; `durationLabel` is omitted on API-fetched reels.
+- No user accounts or cross-device sync (all state stays on device).
+- Client-side API key is extractable from the app bundle (mitigate with Google Cloud restrictions; serverless proxy is the future upgrade path).
+- `videoEmbeddable=true` reduces embed failures but does not guarantee every returned video plays in WebView; blocked/unavailable videos show thumbnail + **Tap to retry** + **Open on YouTube**.
+- The **More** menu provides `Copy link` only (no Report action and no backend).
+- A system-level floating button from Android Accessibility settings can overlap the filter bar; this is outside the app's control.
 
 ---
 
 ## Verification
 
-### Checks executed during build
-- **Catalog oEmbed verification** (`node scripts/verify-catalog.mjs`, exit code `0`):
-  `Summary: 28/28 unique video IDs passed oEmbed HTTP 200 (0 failure(s)).`
-- **React / React DOM alignment** (`npm ls react react-dom`, exit code `0`):
-  All resolved entries are deduped to `react@19.1.0` and `react-dom@19.1.0` with zero invalid peers.
-- **TypeScript** (`npx tsc --noEmit`, exit code `0`):
-  PASS — 0 errors (no output).
-- **Expo diagnostics** (`npx expo-doctor`, exit code `0`):
-  `Running 18 checks on your project...` / `18/18 checks passed. No issues detected!`
-- **API key check** (case-sensitive scan for `AIza` across `src/` and `package.json`):
-  PASS — 0 matches (`NO_MATCHES_FOUND`).
+### Checks executed statically (no API key or physical device in this environment)
+- `npx tsc --noEmit` — PASS (exit code `0`, 0 errors on TypeScript `~6.0.3` / RN `0.88.2`)
+- `npx expo-doctor@latest` — PASS (`20/20 checks passed. No issues detected!`, exit code `0`, after removing `newArchEnabled`/`edgeToEdgeEnabled` and migrating `splash` to the `expo-splash-screen` plugin)
+- `npm ls react react-dom` — PASS (all entries aligned to `react@19.3.0` and `react-dom@19.3.0`)
+- `npm ls expo react-native @shopify/flash-list expo-router` — PASS (`expo@58.1.5`, `react-native@0.88.2`, `@shopify/flash-list@2.3.3`, `expo-router@58.1.2`)
+- `AIza` scan (`src/`, `package.json`, `.env.example`) — PASS (`NO_MATCHES_FOUND`)
+- `absoluteFillObject` scan (`src/`) — PASS (`NO_MATCHES_FOUND`)
+- `unstable-native-tabs` scan (`src/`) — PASS (`NO_MATCHES_FOUND`)
 
-### Manual verification required on a physical device (Expo Go)
-Static checks cannot verify runtime behavior. Test these on Android/iOS in Expo Go before shipping:
-1. **Single-swipe paging (FlashList v2)**: Swipe up/down across 10 reels; confirm each swipe snaps cleanly to exactly one reel with no overshoot or mid-item settle.
-2. **One active player**: Listen while scrolling quickly; confirm the previous video stops immediately and only the final resting reel plays audio.
-3. **Gestures & Reduce Motion**: Single-tap toggles play/pause with 300ms flash; double-tap likes with heart burst + haptic. Enable OS Reduce Motion and confirm heart burst, flash, and haptics stop while state still updates.
-4. **Progress bar accuracy**: Watch a reel for ~15 seconds and pause; confirm the bottom bar advances smoothly with playback position (~4 Hz) and freezes when paused.
-5. **Background / tab-switch pause**: Play a reel, switch to Subjects tab and/or background the app; confirm audio stops immediately and resumes only when returning while that reel is active.
-6. **Persistence across restart**: Like and bookmark a reel, change Settings toggles (`Autoplay next reel`, `Muted start`, `Dark mode`), force-close Expo Go, reopen, and verify all state persists.
-7. **Subjects & Saved filtered feeds**: Open a subject and a saved reel; confirm `/feed` opens at the right reel, back returns to the tab, and the main Feed tab kept its scroll position.
-8. **Offline & error fallbacks**: Enable Airplane Mode and confirm the offline banner appears and failed videos show the thumbnail fallback + **Tap to retry** + **Open on YouTube** (never a blank black screen). Temporarily test an embed-disabled ID (e.g., `kBTd9--9VMI`, which returned oEmbed 403 during build) to confirm the error card appears.
-9. **Share & More modal**: Tap **Share** (native share sheet shows YouTube link), tap **More → Copy link** (pastes valid URL), and **More → Report** (opens native share sheet with the pre-filled report template).
+### Manual verification required on a physical device with a real API key
+1. **SDK 58 dev runtime path**: Run via development build (`eas build --profile development` or local `npx expo run:android`) if store Expo Go does not yet support SDK 58.
+2. **YouTube player on RN 0.88**: Confirm `react-native-youtube-iframe@2.4.1` plays, pauses, mutes, and reports `getCurrentTime()`/`getDuration()` on hardware; if commands fail on RN 0.88, switch to `react-native-youtube-bridge` v2.x.
+3. **FlashList v2.3.3 single-swipe paging**: Swipe across 10+ reels on physical Android and confirm each swipe snaps cleanly to exactly one item (fall back to `FlatList` only if unreliable).
+4. **RNGH 3.3.0 gestures**: Confirm single-tap play/pause (300ms flash), double-tap like (heart burst + haptic), and Reduce Motion suppression work cleanly alongside vertical FlashList scrolling.
+5. **Fix 1 — Zero-results empty state**: Trigger a fresh `search.list` response returning `0` items and confirm `"No reels found for this filter"` / `"Try another Class/Exam or subject."` appears (distinct from offline `"Connect to internet to load reels"`).
+6. **Fix 2 — `missing_key` with cache present**: Populate cache for `"all"`, remove `EXPO_PUBLIC_YOUTUBE_API_KEY` from `.env`, restart `npx expo start -c`, and confirm cached reels still render with no key error UI; clear API cache and confirm the `YouTube API key not configured` EmptyState appears.
+7. **Fix 3 — Per-PT-day quota latch**: Trigger HTTP `403 quotaExceeded` and confirm `studyreels:apiQuotaLatched:v1:{PT-day}` latches `QuotaBanner` without overwriting `studyreels:apiCalls:v1:{PT-day}`, and clears automatically when the PT day rolls over.
+8. **Fix 4 — Counter increment before fetch**: Confirm `studyreels:apiCalls:v1:{PT-day}` increments before network requests complete and stays incremented on failures/timeouts, blocking at `90 / day`.
+9. **Fix 5 — More menu**: Open **More** on any reel and confirm only **Copy link** appears (no Report row) and copies a valid YouTube watch URL.
+10. **Other core flows**: Live `search.list` (`>= 10` decoded reels for `"All"`), exam filter persistence, 6h/12h cache reuse, `429` transient message without latching, invalid-key state, Airplane Mode (cached vs uncached), Subjects + exam filter combo, Saved durability + orphan oEmbed **Refresh info**, ~4 Hz progress bar, background/tab-switch pause, and Share sheet.

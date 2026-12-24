@@ -8,6 +8,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StudyReelsProvider } from '@/context/study-reels-context';
 import { useSettings } from '@/hooks/use-settings';
 
+export const unstable_settings = {
+  anchor: '(tabs)',
+};
+
 function RootNavigator() {
   const { colors } = useSettings();
 

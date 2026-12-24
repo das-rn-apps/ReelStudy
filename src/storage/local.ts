@@ -3,9 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const STORAGE_KEYS = {
   likes: 'studyreels:likes:v1',
   bookmarks: 'studyreels:bookmarks:v1',
+  savedMeta: 'studyreels:savedMeta:v1',
   watchHistory: 'studyreels:watchHistory:v1',
   settings: 'studyreels:settings:v1',
+  examFilter: 'studyreels:examFilter:v1',
   oembedPrefix: 'studyreels:oembed:v1:',
+  apiFeedPrefix: 'studyreels:apifeed:v1:',
+  apiCallsPrefix: 'studyreels:apiCalls:v1:',
+  apiQuotaLatchedPrefix: 'studyreels:apiQuotaLatched:v1:',
 } as const;
 
 export const OEMBED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -13,6 +18,21 @@ export const MAX_WATCH_HISTORY = 200;
 
 export function getOEmbedStorageKey(videoId: string): string {
   return `${STORAGE_KEYS.oembedPrefix}${videoId}`;
+}
+
+export function getApiFeedStorageKey(
+  filterKey: string,
+  subjectKey: string
+): string {
+  return `${STORAGE_KEYS.apiFeedPrefix}${filterKey}:${subjectKey}`;
+}
+
+export function getApiCallsStorageKey(dayKey: string): string {
+  return `${STORAGE_KEYS.apiCallsPrefix}${dayKey}`;
+}
+
+export function getApiQuotaLatchedStorageKey(dayKey: string): string {
+  return `${STORAGE_KEYS.apiQuotaLatchedPrefix}${dayKey}`;
 }
 
 type StorageErrorListener = (hasError: boolean) => void;
@@ -51,7 +71,6 @@ export async function getJSON<T>(key: string): Promise<T | null> {
     if (__DEV__) {
       console.warn(`[storage] Corrupted JSON at key "${key}", clearing`, err);
     }
-    // Attempt cleanup of corrupted entry without failing the read flow
     AsyncStorage.removeItem(key).catch(() => undefined);
     return null;
   }
@@ -81,5 +100,24 @@ export async function remove(key: string): Promise<boolean> {
     }
     notifyStorageError(true);
     return false;
+  }
+}
+
+export async function removeByPrefixes(prefixes: readonly string[]): Promise<number> {
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const matched = allKeys.filter((key) =>
+      prefixes.some((prefix) => key.startsWith(prefix))
+    );
+    if (matched.length > 0) {
+      await AsyncStorage.multiRemove(matched);
+    }
+    return matched.length;
+  } catch (err) {
+    if (__DEV__) {
+      console.warn('[storage] Failed to remove keys by prefix', err);
+    }
+    notifyStorageError(true);
+    return 0;
   }
 }

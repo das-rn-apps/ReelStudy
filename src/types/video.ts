@@ -11,13 +11,21 @@ export const SUBJECTS = [
 
 export type Subject = (typeof SUBJECTS)[number];
 
+export interface ExamFilter {
+  id: string;
+  label: string;
+  query: string;
+  videoCategoryId?: string;
+}
+
 export interface StudyReel {
   /** 11-character YouTube video ID */
   id: string;
   title: string;
   author: string;
-  subject: Subject;
-  durationLabel: string;
+  subject: Subject | 'General';
+  filterId: string;
+  durationLabel?: string;
   thumbnailUrl: string;
 }
 
@@ -37,6 +45,26 @@ export interface OEmbedMetadata {
   author: string;
   thumbnailUrl: string;
   fetchedAt: number;
+}
+
+export interface ApiFeedCacheEntry {
+  fetchedAt: number;
+  items: StudyReel[];
+}
+
+export type ApiFeedErrorKind =
+  | 'missing_key'
+  | 'key_invalid'
+  | 'quota_exceeded'
+  | 'rate_limited'
+  | 'network'
+  | 'http'
+  | 'aborted';
+
+export interface ApiFeedError {
+  kind: ApiFeedErrorKind;
+  status?: number;
+  message: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {

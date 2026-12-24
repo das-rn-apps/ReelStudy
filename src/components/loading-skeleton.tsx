@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 
 interface LoadingSkeletonProps {
-  thumbnailUrl: string;
+  thumbnailUrl?: string;
   reduceMotion: boolean;
   showSpinner?: boolean;
 }
@@ -45,16 +45,27 @@ export function LoadingSkeleton({
   }, [pulse, reduceMotion]);
 
   return (
-    <View style={styles.container} pointerEvents="none">
-      <Image
-        source={{ uri: thumbnailUrl }}
-        style={StyleSheet.absoluteFill}
-        resizeMode="cover"
-        blurRadius={8}
+    <View style={[StyleSheet.absoluteFill, styles.container]} pointerEvents="none">
+      {thumbnailUrl ? (
+        <Image
+          source={{ uri: thumbnailUrl }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          blurRadius={8}
+        />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.placeholderBars]}>
+          <View style={styles.placeholderMedia} />
+          <View style={styles.placeholderLineShort} />
+          <View style={styles.placeholderLineLong} />
+          <View style={styles.placeholderChip} />
+        </View>
+      )}
+      <Animated.View
+        style={[StyleSheet.absoluteFill, styles.scrim, { opacity: pulse }]}
       />
-      <Animated.View style={[styles.scrim, { opacity: pulse }]} />
       {showSpinner ? (
-        <View style={styles.center}>
+        <View style={[StyleSheet.absoluteFill, styles.center]}>
           <ActivityIndicator size="large" color="#FFFFFF" />
         </View>
       ) : null}
@@ -64,15 +75,45 @@ export function LoadingSkeleton({
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: '#0A0A0A',
+    justifyContent: 'flex-end',
+  },
+  placeholderBars: {
+    justifyContent: 'flex-end',
+    paddingHorizontal: 16,
+    paddingBottom: 32,
+    gap: 10,
+  },
+  placeholderMedia: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '30%',
+    height: '32%',
+    backgroundColor: '#18181B',
+  },
+  placeholderLineShort: {
+    width: '36%',
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#27272A',
+  },
+  placeholderLineLong: {
+    width: '72%',
+    height: 16,
+    borderRadius: 6,
+    backgroundColor: '#27272A',
+  },
+  placeholderChip: {
+    width: 82,
+    height: 22,
+    borderRadius: 999,
+    backgroundColor: '#27272A',
   },
   scrim: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: '#000000',
   },
   center: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },

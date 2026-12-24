@@ -5,6 +5,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,7 +20,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
+import YoutubePlayer, {
+  InitialPlayerParams,
+  YoutubeIframeRef,
+} from 'react-native-youtube-iframe';
 import { LoadingSkeleton } from '@/components/loading-skeleton';
 import { ReelOverlay } from '@/components/reel-overlay';
 import { useOEmbed } from '@/hooks/use-oembed';
@@ -43,12 +47,119 @@ interface ReelItemProps {
   bottomInset: number;
   onToggleLike: (videoId: string) => boolean;
   onEnsureLike: (videoId: string) => boolean;
-  onToggleBookmark: (videoId: string) => boolean;
+  onToggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
   onVideoEnded: (index: number) => void;
   onWatchActive: (videoId: string) => void;
 }
 
 const PROGRESS_POLL_MS = 250; // ~4 Hz per Amendment E
+const MUTED_FALLBACK_DELAY_MS = 2000;
+const IDLE_EMBED_ERROR_DELAY_MS = 3500; // >3s idle after ready while active
+
+/**
+ * Fixes two issues in react-native-youtube-iframe@2.4.1's remote iframe_v2.html
+ * without patching node_modules:
+ * 1) iframe_v2.html listens for raw strings ("playVideo") while v2.4.1 sends
+ *    JSON ('{"eventName":"playVideo","meta":{}}'), silently dropping commands.
+ * 2) iframe_v2.html wraps #player in .container { height: 0; padding-bottom: 56.25% },
+ *    forcing a 16:9 horizontal band regardless of the height prop passed to WebView.
+ */
+const PLAYER_BRIDGE_SCRIPT = `
+(function () {
+  var cssId = 'studyreels-fullscreen-css';
+  function applyFullscreenCss() {
+    if (!document.head || document.getElementById(cssId)) return;
+    var style = document.createElement('style');
+    style.id = cssId;
+    style.textContent =
+      'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; background: #000 !important; }' +
+      '.container { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; padding-bottom: 0 !important; margin: 0 !important; }' +
+      '.video, iframe { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; }';
+    document.head.appendChild(style);
+  }
+
+  window.__srWantsPlay = false;
+  window.__srWantsMute = false;
+
+  function applyCommand(eventName, meta) {
+    if (eventName === 'playVideo') window.__srWantsPlay = true;
+    if (eventName === 'pauseVideo') window.__srWantsPlay = false;
+    if (eventName === 'muteVideo') window.__srWantsMute = true;
+    if (eventName === 'unMuteVideo') window.__srWantsMute = false;
+
+    if (typeof player === 'undefined' || !player) return;
+    try {
+      switch (eventName) {
+        case 'playVideo':
+          if (typeof player.playVideo === 'function') player.playVideo();
+          break;
+        case 'pauseVideo':
+          if (typeof player.pauseVideo === 'function') player.pauseVideo();
+          break;
+        case 'muteVideo':
+          if (typeof player.mute === 'function') player.mute();
+          // Re-nudge playback if muted-autoplay fallback triggered while wanting play
+          if (window.__srWantsPlay && typeof player.playVideo === 'function') {
+            player.playVideo();
+          }
+          break;
+        case 'unMuteVideo':
+          if (typeof player.unMute === 'function') player.unMute();
+          break;
+        case 'setVolume':
+          if (meta && typeof meta.volume === 'number' && typeof player.setVolume === 'function') {
+            player.setVolume(meta.volume);
+          }
+          break;
+        case 'setPlaybackRate':
+          if (meta && typeof meta.playbackRate === 'number' && typeof player.setPlaybackRate === 'function') {
+            player.setPlaybackRate(meta.playbackRate);
+          }
+          break;
+      }
+    } catch (e) {}
+  }
+
+  function handleMessage(event) {
+    var raw = event && event.data;
+    if (typeof raw !== 'string' || raw.charAt(0) !== '{') return;
+    try {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.eventName === 'string') {
+        applyCommand(parsed.eventName, parsed.meta);
+      }
+    } catch (e) {}
+  }
+
+  window.addEventListener('message', handleMessage);
+  document.addEventListener('message', handleMessage);
+  document.addEventListener('DOMContentLoaded', applyFullscreenCss);
+  applyFullscreenCss();
+})();
+true;
+`;
+
+const PLAYER_CSS_AFTER_LOAD_SCRIPT = `
+(function () {
+  var cssId = 'studyreels-fullscreen-css';
+  if (document.head && !document.getElementById(cssId)) {
+    var style = document.createElement('style');
+    style.id = cssId;
+    style.textContent =
+      'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; background: #000 !important; }' +
+      '.container { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; padding-bottom: 0 !important; margin: 0 !important; }' +
+      '.video, iframe { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; }';
+    document.head.appendChild(style);
+  }
+  var iframe = document.querySelector('iframe');
+  if (iframe) {
+    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+    iframe.style.width = '100%';
+    iframe.style.height = '100%';
+  }
+})();
+true;
+`;
 
 function getPlayerErrorMessage(code: string): string {
   if (
@@ -87,10 +198,17 @@ export const ReelItem = React.memo(function ReelItem({
   onVideoEnded,
   onWatchActive,
 }: ReelItemProps) {
+  const windowDims = useWindowDimensions();
+  const viewportWidth = width > 0 ? width : windowDims.width;
+  const viewportHeight = height > 0 ? height : windowDims.height;
+
   const playerRef = useRef<YoutubeIframeRef>(null);
   const [isReady, setIsReady] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
+  const [playerState, setPlayerState] = useState<string>('unstarted');
+  const [hasReachedPlaying, setHasReachedPlaying] = useState(false);
+  const [isUserPaused, setIsUserPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(mutedStart);
+  const [didAutoMuteFallback, setDidAutoMuteFallback] = useState(false);
   const [hasUnmutedManually, setHasUnmutedManually] = useState(false);
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -104,21 +222,34 @@ export const ReelItem = React.memo(function ReelItem({
   const heartOpacity = useSharedValue(0);
   const heartScale = useSharedValue(0.5);
 
-  const playerHeight = Math.round((width * 9) / 16);
-  const shouldPlay = isActive && isAppActive && !isPaused && !playerError;
+  const playerStateRef = useRef(playerState);
+  playerStateRef.current = playerState;
+  const hasReachedPlayingRef = useRef(hasReachedPlaying);
+  hasReachedPlayingRef.current = hasReachedPlaying;
+
+  const shouldPlay = isActive && isAppActive && !isUserPaused && !playerError;
+  const showUnmutePill =
+    !playerError &&
+    isActive &&
+    isMuted &&
+    (mutedStart || didAutoMuteFallback) &&
+    !hasUnmutedManually;
 
   // Sync mute default if user changes mutedStart setting before interacting
   useEffect(() => {
-    if (!hasUnmutedManually) {
+    if (!hasUnmutedManually && !didAutoMuteFallback) {
       setIsMuted(mutedStart);
     }
-  }, [mutedStart, hasUnmutedManually]);
+  }, [mutedStart, hasUnmutedManually, didAutoMuteFallback]);
 
   // Reset transient playback state when scrolling away
   useEffect(() => {
     if (!isActive) {
-      setIsPaused(false);
+      setIsUserPaused(false);
       setProgress(0);
+      setDidAutoMuteFallback(false);
+      setHasReachedPlaying(false);
+      setPlayerState('unstarted');
     } else {
       onWatchActive(reel.id);
     }
@@ -130,8 +261,97 @@ export const ReelItem = React.memo(function ReelItem({
       setIsReady(false);
       setPlayerError(null);
       setProgress(0);
+      setPlayerState('unstarted');
+      setHasReachedPlaying(false);
+      setDidAutoMuteFallback(false);
     }
   }, [shouldMountPlayer]);
+
+  // Muted-autoplay fallback (~2s): if unmuted autoplay is blocked on Android WebView,
+  // silently mute and show the "Tap to unmute" pill so playback starts without gesture.
+  useEffect(() => {
+    if (
+      !shouldPlay ||
+      !isReady ||
+      !shouldMountPlayer ||
+      mutedStart ||
+      isMuted ||
+      hasUnmutedManually ||
+      hasReachedPlaying
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || hasReachedPlayingRef.current) return;
+      if (playerStateRef.current === 'playing') return;
+      try {
+        const currentTime = await playerRef.current?.getCurrentTime();
+        if (typeof currentTime === 'number' && currentTime > 0) {
+          setHasReachedPlaying(true);
+          return;
+        }
+      } catch {
+        // Proceed with muted fallback if time query fails
+      }
+      if (!cancelled && !hasReachedPlayingRef.current) {
+        setIsMuted(true);
+        setDidAutoMuteFallback(true);
+      }
+    }, MUTED_FALLBACK_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    shouldPlay,
+    isReady,
+    shouldMountPlayer,
+    mutedStart,
+    isMuted,
+    hasUnmutedManually,
+    hasReachedPlaying,
+  ]);
+
+  // Idle embed fallback (>3s): if player remains unstarted/idle ("Watch on YouTube")
+  // more than 3.5s after ready while active, replace it with the error fallback card.
+  useEffect(() => {
+    if (!shouldPlay || !isReady || !shouldMountPlayer || hasReachedPlaying) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || hasReachedPlayingRef.current) return;
+      const state = playerStateRef.current;
+      if (state === 'playing' || state === 'buffering') return;
+      try {
+        const currentTime = await playerRef.current?.getCurrentTime();
+        if (typeof currentTime === 'number' && currentTime > 0) {
+          setHasReachedPlaying(true);
+          return;
+        }
+      } catch {
+        // Treat idle unreachable player as embed error below
+      }
+      if (
+        !cancelled &&
+        !hasReachedPlayingRef.current &&
+        playerStateRef.current !== 'playing' &&
+        playerStateRef.current !== 'buffering'
+      ) {
+        setPlayerError("This video can't be played here.");
+        setIsReady(false);
+      }
+    }, IDLE_EMBED_ERROR_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [shouldPlay, isReady, shouldMountPlayer, hasReachedPlaying, retryKey]);
 
   // Poll playback position at ~4 Hz only while active, playing, ready, and foregrounded
   useEffect(() => {
@@ -154,6 +374,9 @@ export const ReelItem = React.memo(function ReelItem({
           typeof duration === 'number' &&
           duration > 0
         ) {
+          if (currentTime > 0 && !hasReachedPlayingRef.current) {
+            setHasReachedPlaying(true);
+          }
           setProgress(Math.max(0, Math.min(1, currentTime / duration)));
         }
       } catch {
@@ -201,14 +424,32 @@ export const ReelItem = React.memo(function ReelItem({
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
   }, [reduceMotion]);
 
+  const handleUnmute = useCallback(() => {
+    setHasUnmutedManually(true);
+    setDidAutoMuteFallback(false);
+    setIsMuted(false);
+  }, []);
+
   const handleSingleTap = useCallback(() => {
     if (playerError) return;
-    setIsPaused((prev) => {
+    // First tap on an auto-muted playing reel unmutes instead of pausing
+    if (isMuted && didAutoMuteFallback && hasReachedPlaying) {
+      handleUnmute();
+      return;
+    }
+    setIsUserPaused((prev) => {
       const next = !prev;
       triggerPlayPauseFlash(next ? 'pause' : 'play');
       return next;
     });
-  }, [playerError, triggerPlayPauseFlash]);
+  }, [
+    playerError,
+    isMuted,
+    didAutoMuteFallback,
+    hasReachedPlaying,
+    handleUnmute,
+    triggerPlayPauseFlash,
+  ]);
 
   const handleDoubleTap = useCallback(() => {
     onEnsureLike(reel.id);
@@ -222,14 +463,29 @@ export const ReelItem = React.memo(function ReelItem({
   }, [onToggleLike, reel.id, maybeHaptic]);
 
   const handleBookmarkButton = useCallback(() => {
-    onToggleBookmark(reel.id);
+    onToggleBookmark(reel.id, {
+      ...reel,
+      title: meta.title,
+      author: meta.author,
+      thumbnailUrl: meta.thumbnailUrl,
+    });
     maybeHaptic();
-  }, [onToggleBookmark, reel.id, maybeHaptic]);
+  }, [
+    onToggleBookmark,
+    reel,
+    meta.title,
+    meta.author,
+    meta.thumbnailUrl,
+    maybeHaptic,
+  ]);
 
   const handleToggleMute = useCallback(() => {
-    setHasUnmutedManually(true);
-    setIsMuted((prev) => !prev);
-  }, []);
+    if (isMuted) {
+      handleUnmute();
+    } else {
+      setIsMuted(true);
+    }
+  }, [isMuted, handleUnmute]);
 
   const handlePlayerReady = useCallback(() => {
     setIsReady(true);
@@ -238,6 +494,10 @@ export const ReelItem = React.memo(function ReelItem({
 
   const handleStateChange = useCallback(
     (state: string) => {
+      setPlayerState(state);
+      if (state === 'playing') {
+        setHasReachedPlaying(true);
+      }
       if (state === 'ended' && isActive && isAppActive) {
         setProgress(1);
         onVideoEnded(index);
@@ -263,6 +523,9 @@ export const ReelItem = React.memo(function ReelItem({
   const handleRetry = useCallback(() => {
     setPlayerError(null);
     setIsReady(false);
+    setPlayerState('unstarted');
+    setHasReachedPlaying(false);
+    setDidAutoMuteFallback(false);
     setRetryKey((k) => k + 1);
   }, []);
 
@@ -302,60 +565,70 @@ export const ReelItem = React.memo(function ReelItem({
     transform: [{ scale: heartScale.value }],
   }));
 
-  return (
-    <View style={[styles.container, { width, height }]}>
-      {/* Ambient blurred thumbnail backdrop so 16:9 embeds sit cleanly on dark canvas */}
-      <Image
-        source={{ uri: meta.thumbnailUrl }}
-        style={StyleSheet.absoluteFill}
-        resizeMode="cover"
-        blurRadius={18}
-      />
-      <View style={styles.backdropScrim} pointerEvents="none" />
+  const initialPlayerParams = useMemo(
+    () =>
+      ({
+        autoplay: 1,
+        playsinline: 1,
+        controls: 0,
+        rel: 0,
+        modestbranding: 1,
+        mute: mutedStart ? 1 : 0,
+        preventFullScreen: true,
+        iv_load_policy: 3,
+        loop: false,
+      }) as unknown as InitialPlayerParams,
+    [mutedStart]
+  );
 
-      {/* Center YouTube IFrame player (mounted ONLY inside preload window) */}
-      <View style={styles.playerCenter}>
+  const webViewProps = useMemo(
+    () => ({
+      mediaPlaybackRequiresUserAction: false,
+      allowsInlineMediaPlayback: true,
+      allowsFullscreenVideo: false,
+      setSupportMultipleWindows: false,
+      androidLayerType: 'hardware' as const,
+      javaScriptEnabled: true,
+      domStorageEnabled: true,
+      scrollEnabled: false,
+      bounces: false,
+      injectedJavaScriptBeforeContentLoaded: PLAYER_BRIDGE_SCRIPT,
+      injectedJavaScript: PLAYER_CSS_AFTER_LOAD_SCRIPT,
+      onError: handleWebViewError,
+      onHttpError: handleWebViewError,
+    }),
+    [handleWebViewError]
+  );
+
+  return (
+    <View
+      style={[styles.container, { width: viewportWidth, height: viewportHeight }]}
+    >
+      {/* Full-screen YouTube IFrame player (mounted ONLY inside preload window) */}
+      <View style={[StyleSheet.absoluteFill, styles.playerWrapper]}>
         {shouldMountPlayer && !playerError ? (
-          <View style={{ width, height: playerHeight, backgroundColor: '#000000' }}>
-            <YoutubePlayer
-              key={`${reel.id}-${retryKey}`}
-              ref={playerRef}
-              height={playerHeight}
-              width={width}
-              play={shouldPlay}
-              mute={isMuted}
-              videoId={reel.id}
-              onReady={handlePlayerReady}
-              onChangeState={handleStateChange}
-              onError={handlePlayerError}
-              initialPlayerParams={{
-                controls: false,
-                rel: false,
-                modestbranding: true,
-                preventFullScreen: true,
-                iv_load_policy: 3,
-                loop: false,
-              }}
-              webViewProps={{
-                allowsInlineMediaPlayback: true,
-                mediaPlaybackRequiresUserAction: false,
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                scrollEnabled: false,
-                bounces: false,
-                onError: handleWebViewError,
-                onHttpError: handleWebViewError,
-              }}
-            />
-          </View>
+          <YoutubePlayer
+            key={`${reel.id}-${retryKey}`}
+            ref={playerRef}
+            width={viewportWidth}
+            height={viewportHeight}
+            play={shouldPlay}
+            mute={isMuted}
+            videoId={reel.id}
+            onReady={handlePlayerReady}
+            onChangeState={handleStateChange}
+            onError={handlePlayerError}
+            viewContainerStyle={StyleSheet.absoluteFill}
+            webViewStyle={[StyleSheet.absoluteFill, styles.webView]}
+            initialPlayerParams={initialPlayerParams}
+            webViewProps={webViewProps}
+          />
         ) : !playerError ? (
-          <View style={{ width, height: playerHeight }}>
-            <Image
-              source={{ uri: meta.thumbnailUrl }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-          </View>
+          <Image
+            source={{ uri: meta.thumbnailUrl }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+          />
         ) : null}
       </View>
 
@@ -372,17 +645,17 @@ export const ReelItem = React.memo(function ReelItem({
       {!playerError ? (
         <GestureDetector gesture={composedGesture}>
           <View
-            style={styles.gestureLayer}
+            style={[StyleSheet.absoluteFill, styles.gestureLayer]}
             accessible
             accessibilityRole="button"
             accessibilityLabel={
-              isPaused
+              isUserPaused
                 ? `${meta.title}. Paused. Tap to play, double tap to like.`
                 : `${meta.title}. Playing. Tap to pause, double tap to like.`
             }
           >
             {/* Static subtle indicator when paused with reduceMotion enabled */}
-            {isPaused && reduceMotion ? (
+            {isUserPaused && reduceMotion ? (
               <View style={styles.staticPauseBadge} pointerEvents="none">
                 <Ionicons name="play" size={34} color="#FFFFFF" />
               </View>
@@ -417,14 +690,14 @@ export const ReelItem = React.memo(function ReelItem({
 
       {/* Graceful fallback card when video is unavailable, blocked, or embedding disabled */}
       {playerError ? (
-        <View style={styles.errorContainer}>
+        <View style={[StyleSheet.absoluteFill, styles.errorContainer]}>
           <Image
             source={{ uri: meta.thumbnailUrl }}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             blurRadius={6}
           />
-          <View style={styles.errorScrim} />
+          <View style={[StyleSheet.absoluteFill, styles.errorScrim]} />
           <View style={styles.errorCard}>
             <Ionicons name="videocam-off-outline" size={32} color="#F5F5F7" />
             <Text style={styles.errorTitle} numberOfLines={2}>
@@ -473,12 +746,36 @@ export const ReelItem = React.memo(function ReelItem({
         isLiked={isLiked}
         isBookmarked={isBookmarked}
         isMuted={isMuted}
-        showUnmuteHint={mutedStart && isMuted}
+        showUnmuteHint={false}
         bottomInset={bottomInset}
         onToggleLike={handleLikeButton}
         onToggleBookmark={handleBookmarkButton}
         onToggleMute={handleToggleMute}
       />
+
+      {/* Bottom-center "Tap to unmute" pill when muted-autoplay fallback or mutedStart is active */}
+      {showUnmutePill ? (
+        <View
+          style={[
+            styles.unmutePillContainer,
+            { bottom: Math.max(bottomInset, spacing.lg) + 112 },
+          ]}
+          pointerEvents="box-none"
+        >
+          <Pressable
+            onPress={handleUnmute}
+            accessibilityRole="button"
+            accessibilityLabel="Tap to unmute video"
+            style={({ pressed }) => [
+              styles.unmutePill,
+              { opacity: pressed ? 0.78 : 1 },
+            ]}
+          >
+            <Ionicons name="volume-mute" size={16} color="#FFFFFF" />
+            <Text style={styles.unmutePillText}>Tap to unmute</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Thin bottom playback progress bar reflecting actual player position */}
       <View
@@ -507,17 +804,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#0A0A0A',
     overflow: 'hidden',
   },
-  backdropScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 10, 0.72)',
+  playerWrapper: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#000000',
   },
-  playerCenter: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
+  webView: {
+    backgroundColor: '#000000',
   },
   gestureLayer: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 5,
@@ -543,15 +838,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  unmutePillContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 15,
+  },
+  unmutePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    backgroundColor: 'rgba(10, 10, 10, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.lg,
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+  },
+  unmutePillText: {
+    ...typography.caption,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
   errorContainer: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
     zIndex: 8,
   },
   errorScrim: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(10, 10, 10, 0.76)',
   },
   errorCard: {

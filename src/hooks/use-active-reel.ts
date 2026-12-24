@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ViewToken } from 'react-native';
+import { ViewToken } from '@shopify/flash-list';
+import { StudyReel } from '@/types/video';
 
 export interface UseActiveReelOptions {
   itemCount: number;
@@ -84,7 +85,7 @@ export function useActiveReel({
   }, [itemCount, direction]);
 
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    ({ viewableItems }: { viewableItems: ViewToken<StudyReel>[] }) => {
       const first = viewableItems.find(
         (token) => token.isViewable && typeof token.index === 'number'
       );
