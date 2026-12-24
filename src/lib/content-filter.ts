@@ -91,13 +91,13 @@ const EXAM_PATTERNS: Record<string, RegExp> = {
 };
 
 const SUBJECT_PATTERNS: Record<Subject, RegExp> = {
-  Math: /math|maths|mathematics|algebra|geometry|trigonometry|calculus|statistics|probability|arithmetic|mensuration|गणित|बीजगणित|ज्यामिति|त्रिकोणमिति/iu,
+  Math: /math|maths|mathematics|algebra|geometry|trigonometry|calculus|statistics|probability|arithmetic|mensuration|quadratic|polynomial|linear equation|number system|real number|triangle|quadrilateral|circle|surface area|matrix|matrices|determinant|vector|integration|differentiation|derivative|गणित|बीजगणित|ज्यामिति|त्रिकोणमिति/iu,
   Physics:
-    /physics|भौतिकी|mechanics|motion|force|gravitation|electricity|magnetism|optics|light|sound|thermodynamics|waves|current|resistance|lens|mirror/iu,
+    /physics|भौतिकी|mechanics|motion|force|gravitation|electricity|magnetism|magnetic|optics|light|sound|thermodynamics|waves|current|resistance|lens|mirror|work and energy|kinetic energy|potential energy|kinematics|electrostatics|electromagnetic|induction|alternating current|semiconductor|nuclei|projectile|refraction|reflection/iu,
   Chemistry:
-    /chemistry|रसायन|chemical|acid|base|salt|metal|non-metal|carbon|periodic table|atomic structure|bonding|mole|organic|inorganic|reaction|equation|electrochemistry/iu,
+    /chemistry|रसायन|chemical|acid|base|salt|metal|non-metal|carbon|periodic table|atomic structure|bonding|mole|organic|inorganic|reaction|equation|electrochemistry|equilibrium|kinetics|redox|coordination compound|polymer|biomolecule|hydrocarbon|p-block|d-block|s-block|f-block|states of matter|atoms and molecules|alcohol|aldehyde|ketone|haloalkane|valency|isomer/iu,
   Biology:
-    /biology|जीवविज्ञान|life processes|cell|tissue|photosynthesis|respiration|digestion|circulation|excretion|reproduction|heredity|evolution|genetics|ecosystem|botany|zoology|human physiology/iu,
+    /biology|जीवविज्ञान|life processes|cell|tissue|photosynthesis|respiration|digestion|circulation|excretion|reproduction|heredity|evolution|genetics|ecosystem|botany|zoology|human physiology|control and coordination|neural|endocrine|hormone|biotechnology|microbe|biodiversity|diversity in living|anatomy|morphology|inheritance|ecology|dna|rna|chromosome|mitosis|meiosis|enzyme|immunity/iu,
   Coding:
     /coding|programming|python|java|javascript|typescript|c\+\+|html|css|react|node|sql|algorithm|data structure|computer science|dsa|web development|app development/iu,
   History:

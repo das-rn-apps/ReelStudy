@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -11,41 +11,78 @@ interface LoadingSkeletonProps {
   thumbnailUrl?: string;
   reduceMotion: boolean;
   showSpinner?: boolean;
+  visible?: boolean;
 }
 
 export function LoadingSkeleton({
   thumbnailUrl,
   reduceMotion,
   showSpinner = true,
+  visible = true,
 }: LoadingSkeletonProps) {
-  const pulse = useRef(new Animated.Value(0.35)).current;
+  const pulse = useRef(new Animated.Value(0.28)).current;
+  const fade = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      fade.setValue(1);
+      return;
+    }
+
     if (reduceMotion) {
-      pulse.setValue(0.45);
+      fade.setValue(0);
+      setMounted(false);
+      return;
+    }
+
+    const anim = Animated.timing(fade, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) {
+        setMounted(false);
+      }
+    });
+    return () => anim.stop();
+  }, [visible, reduceMotion, fade]);
+
+  useEffect(() => {
+    if (!visible || reduceMotion) {
+      pulse.setValue(0.28);
       return;
     }
 
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
-          toValue: 0.65,
-          duration: 750,
+          toValue: 0.45,
+          duration: 600,
           useNativeDriver: true,
         }),
         Animated.timing(pulse, {
-          toValue: 0.3,
-          duration: 750,
+          toValue: 0.22,
+          duration: 600,
           useNativeDriver: true,
         }),
       ])
     );
     anim.start();
     return () => anim.stop();
-  }, [pulse, reduceMotion]);
+  }, [visible, pulse, reduceMotion]);
+
+  if (!mounted) {
+    return null;
+  }
 
   return (
-    <View style={[StyleSheet.absoluteFill, styles.container]} pointerEvents="none">
+    <Animated.View
+      style={[StyleSheet.absoluteFill, styles.container, { opacity: fade }]}
+      pointerEvents="none"
+    >
       {thumbnailUrl ? (
         <Image
           source={{ uri: thumbnailUrl }}
@@ -64,12 +101,12 @@ export function LoadingSkeleton({
       <Animated.View
         style={[StyleSheet.absoluteFill, styles.scrim, { opacity: pulse }]}
       />
-      {showSpinner ? (
+      {showSpinner && visible ? (
         <View style={[StyleSheet.absoluteFill, styles.center]}>
           <ActivityIndicator size="large" color="#FFFFFF" />
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 

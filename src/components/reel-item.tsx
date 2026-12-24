@@ -57,7 +57,7 @@ interface ReelItemProps {
 }
 
 const PROGRESS_POLL_MS = 250; // ~4 Hz per Amendment E
-const MUTED_FALLBACK_DELAY_MS = 2000;
+const MUTED_FALLBACK_DELAY_MS = 250;
 
 function getPlayerErrorMessage(error: YoutubeError): string {
   const code = Number(error?.code);
@@ -135,7 +135,8 @@ function ReelPlayerSurface({
     controls: false,
     rel: false,
     loop: false,
-    muted: initialMutedRef.current,
+    // Keep inactive preloaded players muted so zero audio can ever bleed during warmup
+    muted: initialAutoplayRef.current ? initialMutedRef.current : true,
   });
 
   useYouTubeEvent(player, 'ready', () => {
@@ -149,6 +150,7 @@ function ReelPlayerSurface({
       }
       player.play();
     } else {
+      player.mute();
       player.pause();
     }
   });
@@ -159,6 +161,13 @@ function ReelPlayerSurface({
       hasReachedPlayingRef.current = true;
       setHasReachedPlaying(true);
       onPlaying();
+    } else if (
+      state === PlayerState.CUED &&
+      shouldPlayRef.current &&
+      !hasReachedPlayingRef.current
+    ) {
+      // Catch cases where onReady fires before CUED and drops the first play()
+      player.play();
     } else if (state === PlayerState.ENDED && isActive && isAppActive) {
       onProgress(1);
       onEnded();
@@ -210,8 +219,8 @@ function ReelPlayerSurface({
     }
   }, [isActive]);
 
-  // Muted-autoplay fallback (~2s): if unmuted autoplay is blocked on Android WebView,
-  // mute + play and surface the bottom-center "Tap to unmute" pill.
+  // Muted-autoplay fallback (fast 250ms): if unmuted autoplay is blocked on Android
+  // WebView without firing autoplayBlocked, mute + play immediately and show unmute pill.
   useEffect(() => {
     if (
       !shouldPlay ||
@@ -224,30 +233,18 @@ function ReelPlayerSurface({
       return;
     }
 
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      if (cancelled || hasReachedPlayingRef.current) return;
-      if (playerStateRef.current === PlayerState.PLAYING) return;
-      try {
-        const currentTime = await player.getCurrentTime();
-        if (typeof currentTime === 'number' && currentTime > 0) {
-          hasReachedPlayingRef.current = true;
-          setHasReachedPlaying(true);
-          onPlaying();
-          return;
-        }
-      } catch {
-        // Proceed with muted fallback if time query fails
+    const timer = setTimeout(() => {
+      if (hasReachedPlayingRef.current || !shouldPlayRef.current) return;
+      const state = playerStateRef.current;
+      if (state === PlayerState.PLAYING || state === PlayerState.BUFFERING) {
+        return;
       }
-      if (!cancelled && !hasReachedPlayingRef.current && shouldPlayRef.current) {
-        player.mute();
-        player.play();
-        onAutoMuteFallback();
-      }
+      player.mute();
+      player.play();
+      onAutoMuteFallback();
     }, MUTED_FALLBACK_DELAY_MS);
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
   }, [
@@ -258,7 +255,6 @@ function ReelPlayerSurface({
     hasUnmutedManually,
     hasReachedPlaying,
     player,
-    onPlaying,
     onAutoMuteFallback,
   ]);
 
@@ -623,12 +619,13 @@ export const ReelItem = React.memo(function ReelItem({
         ) : null}
       </View>
 
-      {/* Loading skeleton overlay while WebView/IFrame initializes (never error card) */}
-      {shouldMountPlayer && !isReady && !playerError ? (
+      {/* Smooth fade-out thumbnail/skeleton overlay while WebView initializes */}
+      {shouldMountPlayer && !playerError ? (
         <LoadingSkeleton
           thumbnailUrl={meta.thumbnailUrl}
           reduceMotion={reduceMotion}
           showSpinner={isActive}
+          visible={!isReady}
         />
       ) : null}
 

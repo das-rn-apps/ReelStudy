@@ -16,7 +16,7 @@ const MAX_PRELOAD_COUNT = 5;
 export function useActiveReel({
   itemCount,
   initialIndex = 0,
-  preloadDebounceMs = 120,
+  preloadDebounceMs = 0,
 }: UseActiveReelOptions) {
   const safeInitial =
     itemCount > 0 ? Math.max(0, Math.min(initialIndex, itemCount - 1)) : 0;
@@ -35,6 +35,11 @@ export function useActiveReel({
     (nextIndex: number, nextDirection: 1 | -1) => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (preloadDebounceMs <= 0) {
+        setPreloadState({ center: nextIndex, direction: nextDirection });
+        return;
       }
       debounceTimerRef.current = setTimeout(() => {
         setPreloadState({ center: nextIndex, direction: nextDirection });
