@@ -1,0 +1,58 @@
+export const SUBJECTS = [
+  'Math',
+  'Physics',
+  'Chemistry',
+  'Biology',
+  'Coding',
+  'History',
+  'English',
+  'Exam Prep',
+] as const;
+
+export type Subject = (typeof SUBJECTS)[number];
+
+export interface StudyReel {
+  /** 11-character YouTube video ID */
+  id: string;
+  title: string;
+  author: string;
+  subject: Subject;
+  durationLabel: string;
+  thumbnailUrl: string;
+}
+
+export interface WatchHistoryEntry {
+  id: string;
+  watchedAt: number;
+}
+
+export interface AppSettings {
+  autoplayNext: boolean;
+  mutedStart: boolean;
+  darkMode: boolean;
+}
+
+export interface OEmbedMetadata {
+  title: string;
+  author: string;
+  thumbnailUrl: string;
+  fetchedAt: number;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  autoplayNext: true,
+  mutedStart: false,
+  darkMode: true,
+};
+
+export function isSubject(value: string | undefined): value is Subject {
+  return value !== undefined && (SUBJECTS as readonly string[]).includes(value);
+}
+
+export function getYouTubeWatchUrl(videoId: string): string {
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+}
+
+export function getYouTubeThumbnailUrl(videoId: string): string {
+  return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+}

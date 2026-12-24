@@ -1,0 +1,324 @@
+import React, { useCallback } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSettings } from '@/hooks/use-settings';
+import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
+import { typography } from '@/theme/typography';
+
+export default function SettingsScreen() {
+  const {
+    settings,
+    colors,
+    watchHistory,
+    storageError,
+    updateSetting,
+    clearWatchHistory,
+    clearAllData,
+  } = useSettings();
+
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+
+  const handleClearHistory = useCallback(() => {
+    clearWatchHistory().then(() => {
+      Alert.alert('Watch history cleared', 'Your local watch history is now empty.');
+    });
+  }, [clearWatchHistory]);
+
+  const handleClearAll = useCallback(() => {
+    Alert.alert(
+      'Clear all saved data?',
+      'This will remove your likes, bookmarks, watch history, and preferences from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear all',
+          style: 'destructive',
+          onPress: () => {
+            void clearAllData();
+          },
+        },
+      ]
+    );
+  }, [clearAllData]);
+
+  return (
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: colors.background }]}
+      edges={['top']}
+    >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            Settings
+          </Text>
+        </View>
+
+        {storageError ? (
+          <View
+            style={[
+              styles.warningCard,
+              {
+                backgroundColor: colors.warningBg,
+                borderColor: colors.warningText,
+              },
+            ]}
+            accessibilityRole="alert"
+          >
+            <Ionicons name="warning-outline" size={18} color={colors.warningText} />
+            <Text style={[styles.warningText, { color: colors.warningText }]}>
+              Local storage failed on this device. Changes will stay in memory for
+              this session only.
+            </Text>
+          </View>
+        ) : null}
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Playback & Display
+        </Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.settingRow}>
+            <View style={styles.settingText}>
+              <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
+                Autoplay next reel
+              </Text>
+              <Text style={[styles.rowDesc, { color: colors.textSecondary }]}>
+                Advance automatically when a video ends.
+              </Text>
+            </View>
+            <Switch
+              value={settings.autoplayNext}
+              onValueChange={(value) => updateSetting('autoplayNext', value)}
+              trackColor={{ false: colors.border, true: colors.accent }}
+              thumbColor="#FFFFFF"
+              accessibilityLabel="Autoplay next reel"
+            />
+          </View>
+
+          <View
+            style={[
+              styles.settingRow,
+              styles.rowDivider,
+              { borderTopColor: colors.border },
+            ]}
+          >
+            <View style={styles.settingText}>
+              <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
+                Muted start
+              </Text>
+              <Text style={[styles.rowDesc, { color: colors.textSecondary }]}>
+                Start videos muted with an unmute hint.
+              </Text>
+            </View>
+            <Switch
+              value={settings.mutedStart}
+              onValueChange={(value) => updateSetting('mutedStart', value)}
+              trackColor={{ false: colors.border, true: colors.accent }}
+              thumbColor="#FFFFFF"
+              accessibilityLabel="Muted start"
+            />
+          </View>
+
+          <View
+            style={[
+              styles.settingRow,
+              styles.rowDivider,
+              { borderTopColor: colors.border },
+            ]}
+          >
+            <View style={styles.settingText}>
+              <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
+                Dark mode
+              </Text>
+              <Text style={[styles.rowDesc, { color: colors.textSecondary }]}>
+                Recommended for comfortable late-night study.
+              </Text>
+            </View>
+            <Switch
+              value={settings.darkMode}
+              onValueChange={(value) => updateSetting('darkMode', value)}
+              trackColor={{ false: colors.border, true: colors.accent }}
+              thumbColor="#FFFFFF"
+              accessibilityLabel="Dark mode"
+            />
+          </View>
+        </View>
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Local Data
+        </Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Pressable
+            onPress={handleClearHistory}
+            accessibilityRole="button"
+            accessibilityLabel="Clear watch history"
+            style={({ pressed }) => [
+              styles.actionRow,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Ionicons name="time-outline" size={20} color={colors.textPrimary} />
+            <Text style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}>
+              Clear watch history
+            </Text>
+            <Text style={[styles.countBadge, { color: colors.textMuted }]}>
+              {watchHistory.length}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleClearAll}
+            accessibilityRole="button"
+            accessibilityLabel="Clear all saved data"
+            style={({ pressed }) => [
+              styles.actionRow,
+              styles.rowDivider,
+              { borderTopColor: colors.border, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Ionicons name="trash-outline" size={20} color={colors.danger} />
+            <Text style={[styles.rowTitle, { color: colors.danger, flex: 1 }]}>
+              Clear all saved data
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          About
+        </Text>
+        <View
+          style={[
+            styles.card,
+            styles.aboutCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.aboutRow}>
+            <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
+              StudyReels
+            </Text>
+            <Text style={[styles.version, { color: colors.textMuted }]}>
+              v{appVersion}
+            </Text>
+          </View>
+          <Text style={[styles.aboutBody, { color: colors.textSecondary }]}>
+            Videos are embedded directly from YouTube using the official IFrame
+            player. No account, login, cloud database, or API key is required —
+            your likes, bookmarks, and settings stay strictly on your device.
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xxxl,
+    gap: spacing.md,
+  },
+  header: {
+    marginBottom: spacing.xs,
+  },
+  title: {
+    ...typography.screenTitle,
+  },
+  warningCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: HAIRLINE_WIDTH,
+  },
+  warningText: {
+    ...typography.caption,
+    flex: 1,
+  },
+  sectionLabel: {
+    ...typography.sectionTitle,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
+  card: {
+    borderRadius: radii.lg,
+    borderWidth: HAIRLINE_WIDTH,
+    overflow: 'hidden',
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    minHeight: MIN_TOUCH_TARGET + 12,
+  },
+  settingText: {
+    flex: 1,
+    gap: 2,
+  },
+  rowDivider: {
+    borderTopWidth: HAIRLINE_WIDTH,
+  },
+  rowTitle: {
+    ...typography.rowTitle,
+  },
+  rowDesc: {
+    ...typography.caption,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    minHeight: MIN_TOUCH_TARGET + 8,
+  },
+  countBadge: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  aboutCard: {
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  aboutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  version: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  aboutBody: {
+    ...typography.body,
+  },
+});
