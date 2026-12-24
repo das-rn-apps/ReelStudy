@@ -3,9 +3,9 @@ import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReelFeed } from '@/components/reel-feed';
-import { getReelsBySubject, STUDY_REELS } from '@/data/videos';
-import { useBookmarks } from '@/hooks/use-bookmarks';
-import { isSubject } from '@/types/video';
+import { useStudyReelsContext } from '@/context/study-reels-context';
+import { useApiFeed } from '@/hooks/use-api-feed';
+import { getYouTubeThumbnailUrl, isSubject, StudyReel } from '@/types/video';
 
 export default function FilteredFeedScreen() {
   const insets = useSafeAreaInsets();
@@ -14,42 +14,40 @@ export default function FilteredFeedScreen() {
     source?: string;
     startId?: string;
   }>();
-  const { bookmarks } = useBookmarks();
+  const { bookmarks, savedReelsMeta, selectedExamFilter } =
+    useStudyReelsContext();
 
-  const { videos, title, emptyTitle, emptyMessage } = useMemo(() => {
-    if (params.source === 'saved') {
-      const byId = new Map(STUDY_REELS.map((r) => [r.id, r]));
-      const savedReels = bookmarks
-        .map((id) => byId.get(id))
-        .filter((r): r is (typeof STUDY_REELS)[number] => r !== undefined);
-      return {
-        videos: savedReels,
-        title: 'Saved Reels',
-        emptyTitle: 'No saved reels',
-        emptyMessage: 'Bookmark reels from the feed to watch them here.',
-      };
-    }
+  const isSavedMode = params.source === 'saved';
+  const subjectParam = isSubject(params.subject) ? params.subject : undefined;
 
-    if (isSubject(params.subject)) {
-      return {
-        videos: getReelsBySubject(params.subject),
-        title: params.subject,
-        emptyTitle: `No ${params.subject} reels`,
-        emptyMessage: `Add ${params.subject} video IDs to src/data/videos.ts.`,
-      };
-    }
+  // API feed runs only when not in Saved mode
+  const apiFeed = useApiFeed(selectedExamFilter, subjectParam, !isSavedMode);
 
-    return {
-      videos: STUDY_REELS,
-      title: 'StudyReels',
-      emptyTitle: 'No study reels yet',
-      emptyMessage: 'Add verified YouTube video IDs to src/data/videos.ts.',
-    };
-  }, [params.source, params.subject, bookmarks]);
+  const savedVideos = useMemo<StudyReel[]>(() => {
+    if (!isSavedMode) return [];
+    return bookmarks.map(
+      (id) =>
+        savedReelsMeta[id] ?? {
+          id,
+          title: id,
+          author: 'YouTube',
+          subject: 'General',
+          filterId: 'saved',
+          thumbnailUrl: getYouTubeThumbnailUrl(id),
+        }
+    );
+  }, [isSavedMode, bookmarks, savedReelsMeta]);
+
+  const videos = isSavedMode ? savedVideos : apiFeed.videos;
+  const headerTitle = isSavedMode
+    ? 'Saved Reels'
+    : subjectParam
+      ? `${selectedExamFilter.label} · ${subjectParam}`
+      : selectedExamFilter.label;
 
   const initialIndex = useMemo(() => {
     if (!params.startId) return 0;
-    const found = videos.findIndex((r) => r.id === params.startId);
+    const found = videos.findIndex((reel) => reel.id === params.startId);
     return found >= 0 ? found : 0;
   }, [params.startId, videos]);
 
@@ -58,12 +56,23 @@ export default function FilteredFeedScreen() {
       <StatusBar style="light" />
       <ReelFeed
         videos={videos}
+        loading={isSavedMode ? false : apiFeed.loading}
+        error={isSavedMode ? null : apiFeed.error}
+        fromCache={isSavedMode ? false : apiFeed.fromCache}
+        cacheAgeMs={isSavedMode ? null : apiFeed.cacheAgeMs}
+        quotaReached={isSavedMode ? false : apiFeed.quotaReached}
+        feedKey={isSavedMode ? 'saved' : apiFeed.feedKey}
+        onRetry={isSavedMode ? undefined : apiFeed.retry}
         initialIndex={initialIndex}
-        headerTitle={title}
+        headerTitle={headerTitle}
         showBackButton
         overlayBottomInset={insets.bottom}
-        emptyTitle={emptyTitle}
-        emptyMessage={emptyMessage}
+        emptyTitle={isSavedMode ? 'No saved reels' : 'No reels found for this filter'}
+        emptyMessage={
+          isSavedMode
+            ? 'Bookmark reels from the feed to watch them here.'
+            : 'Try another Class/Exam or subject.'
+        }
       />
     </>
   );

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   Pressable,
   ScrollView,
@@ -9,11 +9,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getSubjectCounts } from '@/data/videos';
+import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useSettings } from '@/hooks/use-settings';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { Subject } from '@/types/video';
+import { SUBJECTS, Subject } from '@/types/video';
 
 const SUBJECT_ICONS: Record<Subject, keyof typeof Ionicons.glyphMap> = {
   Math: 'calculator-outline',
@@ -29,7 +29,7 @@ const SUBJECT_ICONS: Record<Subject, keyof typeof Ionicons.glyphMap> = {
 export default function SubjectsScreen() {
   const router = useRouter();
   const { colors } = useSettings();
-  const items = useMemo(() => getSubjectCounts(), []);
+  const { selectedExamFilter } = useStudyReelsContext();
 
   return (
     <SafeAreaView
@@ -45,19 +45,19 @@ export default function SubjectsScreen() {
             Subjects
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Browse bite-sized study reels by topic.
+            Using active filter: {selectedExamFilter.label}
           </Text>
         </View>
 
         <View style={styles.grid}>
-          {items.map(({ subject, count }) => (
+          {SUBJECTS.map((subject) => (
             <Pressable
               key={subject}
               onPress={() =>
                 router.push({ pathname: '/feed', params: { subject } })
               }
               accessibilityRole="button"
-              accessibilityLabel={`${subject}, ${count} ${count === 1 ? 'reel' : 'reels'}`}
+              accessibilityLabel={`${subject} reels for ${selectedExamFilter.label}`}
               style={({ pressed }) => [
                 styles.card,
                 {
@@ -85,8 +85,8 @@ export default function SubjectsScreen() {
               >
                 {subject}
               </Text>
-              <Text style={[styles.cardCount, { color: colors.textMuted }]}>
-                {count} {count === 1 ? 'reel' : 'reels'}
+              <Text style={[styles.cardHint, { color: colors.textMuted }]}>
+                {selectedExamFilter.label}
               </Text>
             </Pressable>
           ))}
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     ...typography.rowTitle,
     marginTop: spacing.xs,
   },
-  cardCount: {
+  cardHint: {
     ...typography.caption,
   },
 });

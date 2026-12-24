@@ -43,7 +43,7 @@ interface ReelItemProps {
   bottomInset: number;
   onToggleLike: (videoId: string) => boolean;
   onEnsureLike: (videoId: string) => boolean;
-  onToggleBookmark: (videoId: string) => boolean;
+  onToggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
   onVideoEnded: (index: number) => void;
   onWatchActive: (videoId: string) => void;
 }
@@ -222,9 +222,14 @@ export const ReelItem = React.memo(function ReelItem({
   }, [onToggleLike, reel.id, maybeHaptic]);
 
   const handleBookmarkButton = useCallback(() => {
-    onToggleBookmark(reel.id);
+    onToggleBookmark(reel.id, {
+      ...reel,
+      title: meta.title,
+      author: meta.author,
+      thumbnailUrl: meta.thumbnailUrl,
+    });
     maybeHaptic();
-  }, [onToggleBookmark, reel.id, maybeHaptic]);
+  }, [onToggleBookmark, reel, meta.title, meta.author, meta.thumbnailUrl, maybeHaptic]);
 
   const handleToggleMute = useCallback(() => {
     setHasUnmutedManually(true);
@@ -311,10 +316,13 @@ export const ReelItem = React.memo(function ReelItem({
         resizeMode="cover"
         blurRadius={18}
       />
-      <View style={styles.backdropScrim} pointerEvents="none" />
+      <View
+        style={[StyleSheet.absoluteFill, styles.backdropScrim]}
+        pointerEvents="none"
+      />
 
       {/* Center YouTube IFrame player (mounted ONLY inside preload window) */}
-      <View style={styles.playerCenter}>
+      <View style={[StyleSheet.absoluteFill, styles.playerCenter]}>
         {shouldMountPlayer && !playerError ? (
           <View style={{ width, height: playerHeight, backgroundColor: '#000000' }}>
             <YoutubePlayer
@@ -372,7 +380,7 @@ export const ReelItem = React.memo(function ReelItem({
       {!playerError ? (
         <GestureDetector gesture={composedGesture}>
           <View
-            style={styles.gestureLayer}
+            style={[StyleSheet.absoluteFill, styles.gestureLayer]}
             accessible
             accessibilityRole="button"
             accessibilityLabel={
@@ -417,14 +425,14 @@ export const ReelItem = React.memo(function ReelItem({
 
       {/* Graceful fallback card when video is unavailable, blocked, or embedding disabled */}
       {playerError ? (
-        <View style={styles.errorContainer}>
+        <View style={[StyleSheet.absoluteFill, styles.errorContainer]}>
           <Image
             source={{ uri: meta.thumbnailUrl }}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             blurRadius={6}
           />
-          <View style={styles.errorScrim} />
+          <View style={[StyleSheet.absoluteFill, styles.errorScrim]} />
           <View style={styles.errorCard}>
             <Ionicons name="videocam-off-outline" size={32} color="#F5F5F7" />
             <Text style={styles.errorTitle} numberOfLines={2}>
@@ -508,16 +516,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   backdropScrim: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(10, 10, 10, 0.72)',
   },
   playerCenter: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },
   gestureLayer: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 5,
@@ -544,14 +549,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   errorContainer: {
-    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxl,
     zIndex: 8,
   },
   errorScrim: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(10, 10, 10, 0.76)',
   },
   errorCard: {

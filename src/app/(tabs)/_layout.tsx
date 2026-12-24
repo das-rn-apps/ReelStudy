@@ -38,7 +38,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'play-circle' : 'play-circle-outline'}
               size={size}
-              color={color}
+              color={typeof color === 'string' ? color : colors.textMuted}
             />
           ),
         }}
@@ -52,7 +52,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'grid' : 'grid-outline'}
               size={size}
-              color={color}
+              color={typeof color === 'string' ? color : colors.textMuted}
             />
           ),
         }}
@@ -66,7 +66,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'bookmark' : 'bookmark-outline'}
               size={size}
-              color={color}
+              color={typeof color === 'string' ? color : colors.textMuted}
             />
           ),
         }}
@@ -80,7 +80,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'settings' : 'settings-outline'}
               size={size}
-              color={color}
+              color={typeof color === 'string' ? color : colors.textMuted}
             />
           ),
         }}

@@ -10,8 +10,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useSettings } from '@/hooks/use-settings';
+import { YOUTUBE_DAILY_CALL_CEILING } from '@/lib/youtube-config';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 
@@ -25,19 +28,52 @@ export default function SettingsScreen() {
     clearWatchHistory,
     clearAllData,
   } = useSettings();
+  const { apiCallsToday, refreshApiCallsToday, clearApiCache } =
+    useStudyReelsContext();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshApiCallsToday();
+    }, [refreshApiCallsToday])
+  );
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
+  const handleClearApiCache = useCallback(() => {
+    Alert.alert(
+      'Clear API cache?',
+      'This deletes cached YouTube search feeds and resets the local daily counter on this device. It does not reset Google Cloud quota.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear cache',
+          style: 'destructive',
+          onPress: () => {
+            void clearApiCache().then(() => {
+              Alert.alert(
+                'API cache cleared',
+                'Cached search feeds and local call count were removed.'
+              );
+            });
+          },
+        },
+      ]
+    );
+  }, [clearApiCache]);
+
   const handleClearHistory = useCallback(() => {
     clearWatchHistory().then(() => {
-      Alert.alert('Watch history cleared', 'Your local watch history is now empty.');
+      Alert.alert(
+        'Watch history cleared',
+        'Your local watch history is now empty.'
+      );
     });
   }, [clearWatchHistory]);
 
   const handleClearAll = useCallback(() => {
     Alert.alert(
       'Clear all saved data?',
-      'This will remove your likes, bookmarks, watch history, and preferences from this device.',
+      'This will remove your likes, bookmarks, watch history, preferences, exam filter, and API cache from this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -77,10 +113,14 @@ export default function SettingsScreen() {
             ]}
             accessibilityRole="alert"
           >
-            <Ionicons name="warning-outline" size={18} color={colors.warningText} />
+            <Ionicons
+              name="warning-outline"
+              size={18}
+              color={colors.warningText}
+            />
             <Text style={[styles.warningText, { color: colors.warningText }]}>
-              Local storage failed on this device. Changes will stay in memory for
-              this session only.
+              Local storage failed on this device. Changes will stay in memory
+              for this session only.
             </Text>
           </View>
         ) : null}
@@ -162,6 +202,53 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          API Cache & Quota
+        </Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View
+            style={styles.settingRow}
+            accessibilityRole="text"
+            accessibilityLabel={`API calls today: ${apiCallsToday} of ${YOUTUBE_DAILY_CALL_CEILING}, resets midnight Pacific Time`}
+          >
+            <View style={styles.settingText}>
+              <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
+                API calls today: {apiCallsToday} / {YOUTUBE_DAILY_CALL_CEILING}
+              </Text>
+              <Text style={[styles.rowDesc, { color: colors.textSecondary }]}>
+                Resets midnight PT (matching Google&apos;s quota reset).
+              </Text>
+            </View>
+          </View>
+
+          <Pressable
+            onPress={handleClearApiCache}
+            accessibilityRole="button"
+            accessibilityLabel="Clear API cache"
+            style={({ pressed }) => [
+              styles.actionRow,
+              styles.rowDivider,
+              { borderTopColor: colors.border, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Ionicons
+              name="cloud-outline"
+              size={20}
+              color={colors.textPrimary}
+            />
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}
+            >
+              Clear API cache
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
           Local Data
         </Text>
         <View
@@ -179,8 +266,14 @@ export default function SettingsScreen() {
               { opacity: pressed ? 0.72 : 1 },
             ]}
           >
-            <Ionicons name="time-outline" size={20} color={colors.textPrimary} />
-            <Text style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}>
+            <Ionicons
+              name="time-outline"
+              size={20}
+              color={colors.textPrimary}
+            />
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}
+            >
               Clear watch history
             </Text>
             <Text style={[styles.countBadge, { color: colors.textMuted }]}>
@@ -224,9 +317,10 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={[styles.aboutBody, { color: colors.textSecondary }]}>
-            Videos are embedded directly from YouTube using the official IFrame
-            player. No account, login, cloud database, or API key is required —
-            your likes, bookmarks, and settings stay strictly on your device.
+            Feed metadata comes from YouTube Data API v3 search (cached
+            locally) and videos play via the official YouTube IFrame embed. No
+            account, login, or cloud database is required — likes, bookmarks,
+            and preferences stay on your device.
           </Text>
         </View>
       </ScrollView>

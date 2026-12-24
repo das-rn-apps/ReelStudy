@@ -1,5 +1,7 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Pressable,
@@ -13,26 +15,24 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/empty-state';
 import { SubjectChip } from '@/components/subject-chip';
-import { STUDY_REELS } from '@/data/videos';
 import { useBookmarks } from '@/hooks/use-bookmarks';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useSettings } from '@/hooks/use-settings';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { StudyReel } from '@/types/video';
+import { getYouTubeThumbnailUrl } from '@/types/video';
 
 export default function SavedScreen() {
   const router = useRouter();
   const { colors } = useSettings();
-  const { bookmarks, toggleBookmark } = useBookmarks();
+  const {
+    bookmarks,
+    savedReelsMeta,
+    toggleBookmark,
+    refreshSavedMetaViaOEmbed,
+  } = useBookmarks();
   const reduceMotion = useReduceMotion();
-
-  const savedReels = useMemo(() => {
-    const byId = new Map(STUDY_REELS.map((reel) => [reel.id, reel]));
-    return bookmarks
-      .map((id) => byId.get(id))
-      .filter((reel): reel is StudyReel => reel !== undefined);
-  }, [bookmarks]);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
 
   const handleRemove = useCallback(
     (id: string) => {
@@ -46,66 +46,160 @@ export default function SavedScreen() {
     [toggleBookmark, reduceMotion]
   );
 
+  const handleRefreshInfo = useCallback(
+    async (id: string) => {
+      setRefreshingId(id);
+      const ok = await refreshSavedMetaViaOEmbed(id);
+      setRefreshingId((curr) => (curr === id ? null : curr));
+      if (!ok) {
+        Alert.alert(
+          'Could not refresh info',
+          'YouTube oEmbed metadata could not be fetched right now. Check your connection and try again.'
+        );
+      }
+    },
+    [refreshSavedMetaViaOEmbed]
+  );
+
   const renderItem = useCallback(
-    ({ item }: { item: StudyReel }) => (
-      <Pressable
-        onPress={() =>
-          router.push({
-            pathname: '/feed',
-            params: { source: 'saved', startId: item.id },
-          })
-        }
-        accessibilityRole="button"
-        accessibilityLabel={`Open saved reel: ${item.title} by ${item.author}`}
-        style={({ pressed }) => [
-          styles.row,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            opacity: pressed ? 0.8 : 1,
-          },
-        ]}
-      >
-        <Image
-          source={{ uri: item.thumbnailUrl }}
-          style={styles.thumbnail}
-          resizeMode="cover"
-        />
-        <View style={styles.meta}>
-          <Text
-            style={[styles.rowTitle, { color: colors.textPrimary }]}
-            numberOfLines={2}
+    ({ item: id }: { item: string }) => {
+      const reel = savedReelsMeta[id];
+
+      // Orphaned bookmark without snapshot metadata — never hide it
+      if (!reel) {
+        const isRefreshing = refreshingId === id;
+        return (
+          <View
+            style={[
+              styles.row,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
           >
-            {item.title}
-          </Text>
-          <Text
-            style={[styles.rowAuthor, { color: colors.textSecondary }]}
-            numberOfLines={1}
-          >
-            @{item.author} · {item.durationLabel}
-          </Text>
-          <SubjectChip
-            label={item.subject}
-            accent
-            backgroundColor={colors.accentSoft}
-            borderColor={colors.border}
-            textColor={colors.accent}
-          />
-        </View>
+            <Image
+              source={{ uri: getYouTubeThumbnailUrl(id) }}
+              style={styles.thumbnail}
+              resizeMode="cover"
+            />
+            <View style={styles.meta}>
+              <Text
+                style={[styles.rowTitle, { color: colors.textPrimary }]}
+                numberOfLines={1}
+              >
+                {id}
+              </Text>
+              <Text
+                style={[styles.rowAuthor, { color: colors.textSecondary }]}
+                numberOfLines={1}
+              >
+                Saved video metadata unavailable
+              </Text>
+              <Pressable
+                onPress={() => void handleRefreshInfo(id)}
+                disabled={isRefreshing}
+                accessibilityRole="button"
+                accessibilityLabel={`Refresh info for video ${id}`}
+                style={({ pressed }) => [
+                  styles.refreshBtn,
+                  {
+                    backgroundColor: colors.accentSoft,
+                    borderColor: colors.border,
+                    opacity: pressed || isRefreshing ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {isRefreshing ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Ionicons
+                    name="refresh-outline"
+                    size={14}
+                    color={colors.accent}
+                  />
+                )}
+                <Text style={[styles.refreshText, { color: colors.accent }]}>
+                  Refresh info
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => handleRemove(id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${id} from saved`}
+              style={({ pressed }) => [
+                styles.removeBtn,
+                { opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Ionicons name="bookmark" size={20} color={colors.accent} />
+            </Pressable>
+          </View>
+        );
+      }
+
+      return (
         <Pressable
-          onPress={() => handleRemove(item.id)}
+          onPress={() =>
+            router.push({
+              pathname: '/feed',
+              params: { source: 'saved', startId: reel.id },
+            })
+          }
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${item.title} from saved`}
+          accessibilityLabel={`Open saved reel: ${reel.title} by ${reel.author}`}
           style={({ pressed }) => [
-            styles.removeBtn,
-            { opacity: pressed ? 0.6 : 1 },
+            styles.row,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.8 : 1,
+            },
           ]}
         >
-          <Ionicons name="bookmark" size={20} color={colors.accent} />
+          <Image
+            source={{ uri: reel.thumbnailUrl }}
+            style={styles.thumbnail}
+            resizeMode="cover"
+          />
+          <View style={styles.meta}>
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary }]}
+              numberOfLines={2}
+            >
+              {reel.title}
+            </Text>
+            <Text
+              style={[styles.rowAuthor, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              @{reel.author}
+              {reel.durationLabel ? ` · ${reel.durationLabel}` : ''}
+            </Text>
+            <SubjectChip
+              label={reel.subject}
+              accent
+              backgroundColor={colors.accentSoft}
+              borderColor={colors.border}
+              textColor={colors.accent}
+            />
+          </View>
+          <Pressable
+            onPress={() => handleRemove(reel.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${reel.title} from saved`}
+            style={({ pressed }) => [
+              styles.removeBtn,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Ionicons name="bookmark" size={20} color={colors.accent} />
+          </Pressable>
         </Pressable>
-      </Pressable>
-    ),
-    [colors, handleRemove, router]
+      );
+    },
+    [colors, savedReelsMeta, refreshingId, handleRefreshInfo, handleRemove, router]
   );
 
   return (
@@ -116,11 +210,11 @@ export default function SavedScreen() {
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.textPrimary }]}>Saved</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          {savedReels.length} {savedReels.length === 1 ? 'bookmark' : 'bookmarks'}
+          {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
         </Text>
       </View>
 
-      {savedReels.length === 0 ? (
+      {bookmarks.length === 0 ? (
         <EmptyState
           icon="bookmark-outline"
           title="No saved reels yet"
@@ -131,8 +225,8 @@ export default function SavedScreen() {
         />
       ) : (
         <FlatList
-          data={savedReels}
-          keyExtractor={(item) => item.id}
+          data={bookmarks}
+          keyExtractor={(id) => id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
@@ -188,6 +282,20 @@ const styles = StyleSheet.create({
   },
   rowAuthor: {
     ...typography.caption,
+  },
+  refreshBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 34,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radii.pill,
+    borderWidth: HAIRLINE_WIDTH,
+  },
+  refreshText: {
+    ...typography.caption,
+    fontWeight: '600',
   },
   removeBtn: {
     minWidth: MIN_TOUCH_TARGET,

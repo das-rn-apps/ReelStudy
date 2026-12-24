@@ -20,8 +20,8 @@ interface ReelOverlayProps {
   videoId: string;
   title: string;
   author: string;
-  subject: Subject;
-  durationLabel: string;
+  subject: Subject | 'General';
+  durationLabel?: string;
   isLiked: boolean;
   isBookmarked: boolean;
   isMuted: boolean;
@@ -78,21 +78,6 @@ export const ReelOverlay = React.memo(function ReelOverlay({
     }
   }, [watchUrl]);
 
-  const handleReport = useCallback(async () => {
-    setMenuVisible(false);
-    try {
-      await Share.share({
-        title: `Report StudyReels video: ${videoId}`,
-        message: `StudyReels Video Report\nTitle: ${title}\nYouTube ID: ${videoId}\nURL: ${watchUrl}\nReason: `,
-      });
-    } catch {
-      Alert.alert(
-        'Report video',
-        `Share unavailable. You can note YouTube ID "${videoId}" (${watchUrl}) to report this reel.`
-      );
-    }
-  }, [title, videoId, watchUrl]);
-
   const bottomPadding = Math.max(bottomInset, spacing.lg) + spacing.sm;
 
   return (
@@ -135,7 +120,9 @@ export const ReelOverlay = React.memo(function ReelOverlay({
             </Text>
             <View style={styles.chipRow}>
               <SubjectChip label={subject} onOverlay />
-              <Text style={styles.duration}>{durationLabel}</Text>
+              {durationLabel ? (
+                <Text style={styles.duration}>{durationLabel}</Text>
+              ) : null}
             </View>
           </View>
 
@@ -255,22 +242,6 @@ export const ReelOverlay = React.memo(function ReelOverlay({
                 {copiedNotice ? 'Link copied' : 'Copy link'}
               </Text>
             </Pressable>
-
-            <Pressable
-              onPress={handleReport}
-              accessibilityRole="button"
-              accessibilityLabel="Report video"
-              style={({ pressed }) => [
-                styles.sheetRow,
-                styles.sheetRowBorder,
-                { opacity: pressed ? 0.7 : 1 },
-              ]}
-            >
-              <Ionicons name="flag-outline" size={22} color="#FCA5A5" />
-              <Text style={[styles.sheetRowText, { color: '#FCA5A5' }]}>
-                Report
-              </Text>
-            </Pressable>
           </Pressable>
         </Pressable>
       </Modal>
@@ -382,10 +353,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     minHeight: MIN_TOUCH_TARGET + 8,
-  },
-  sheetRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: '#26262B',
   },
   sheetRowText: {
     ...typography.rowTitle,
