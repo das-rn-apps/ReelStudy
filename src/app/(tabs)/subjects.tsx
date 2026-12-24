@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -9,11 +9,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ExamFilterBar } from '@/components/exam-filter-bar';
 import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useSettings } from '@/hooks/use-settings';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { SUBJECTS, Subject } from '@/types/video';
+import { ExamFilter, SUBJECTS, Subject } from '@/types/video';
 
 const SUBJECT_ICONS: Record<Subject, keyof typeof Ionicons.glyphMap> = {
   Math: 'calculator-outline',
@@ -29,7 +30,15 @@ const SUBJECT_ICONS: Record<Subject, keyof typeof Ionicons.glyphMap> = {
 export default function SubjectsScreen() {
   const router = useRouter();
   const { colors } = useSettings();
-  const { selectedExamFilter } = useStudyReelsContext();
+  const { selectedExamFilter, setExamFilter } = useStudyReelsContext();
+
+  const handleSelectExamFilter = useCallback(
+    (filter: ExamFilter) => {
+      setExamFilter(filter);
+      router.navigate('/');
+    },
+    [setExamFilter, router]
+  );
 
   return (
     <SafeAreaView
@@ -42,13 +51,27 @@ export default function SubjectsScreen() {
       >
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Subjects
+            Filters &amp; Subjects
           </Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Using active filter: {selectedExamFilter.label}
+            Active filter: {selectedExamFilter.label}
           </Text>
         </View>
 
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Class / Exam
+        </Text>
+        <View style={styles.filterSection}>
+          <ExamFilterBar
+            selectedFilter={selectedExamFilter}
+            onSelectFilter={handleSelectExamFilter}
+            colors={colors}
+          />
+        </View>
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Subjects
+        </Text>
         <View style={styles.grid}>
           {SUBJECTS.map((subject) => (
             <Pressable
@@ -107,13 +130,21 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: spacing.xs,
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   title: {
     ...typography.screenTitle,
   },
   subtitle: {
     ...typography.body,
+  },
+  sectionLabel: {
+    ...typography.sectionTitle,
+    marginBottom: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  filterSection: {
+    marginBottom: spacing.xl,
   },
   grid: {
     flexDirection: 'row',

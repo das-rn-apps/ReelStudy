@@ -8,7 +8,7 @@ export const STORAGE_KEYS = {
   settings: 'studyreels:settings:v1',
   examFilter: 'studyreels:examFilter:v1',
   oembedPrefix: 'studyreels:oembed:v1:',
-  apiFeedPrefix: 'studyreels:apifeed:v1:',
+  apiFeedPrefix: 'studyreels:apifeed:v3:',
   apiCallsPrefix: 'studyreels:apiCalls:v1:',
   apiQuotaLatchedPrefix: 'studyreels:apiQuotaLatched:v1:',
 } as const;

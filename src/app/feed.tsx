@@ -39,11 +39,6 @@ export default function FilteredFeedScreen() {
   }, [isSavedMode, bookmarks, savedReelsMeta]);
 
   const videos = isSavedMode ? savedVideos : apiFeed.videos;
-  const headerTitle = isSavedMode
-    ? 'Saved Reels'
-    : subjectParam
-      ? `${selectedExamFilter.label} · ${subjectParam}`
-      : selectedExamFilter.label;
 
   const initialIndex = useMemo(() => {
     if (!params.startId) return 0;
@@ -59,12 +54,10 @@ export default function FilteredFeedScreen() {
         loading={isSavedMode ? false : apiFeed.loading}
         error={isSavedMode ? null : apiFeed.error}
         fromCache={isSavedMode ? false : apiFeed.fromCache}
-        cacheAgeMs={isSavedMode ? null : apiFeed.cacheAgeMs}
         quotaReached={isSavedMode ? false : apiFeed.quotaReached}
         feedKey={isSavedMode ? 'saved' : apiFeed.feedKey}
         onRetry={isSavedMode ? undefined : apiFeed.retry}
         initialIndex={initialIndex}
-        headerTitle={headerTitle}
         showBackButton
         overlayBottomInset={insets.bottom}
         emptyTitle={isSavedMode ? 'No saved reels' : 'No reels found for this filter'}

@@ -20,10 +20,13 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import YoutubePlayer, {
-  InitialPlayerParams,
-  YoutubeIframeRef,
-} from 'react-native-youtube-iframe';
+import {
+  PlayerState,
+  useYouTubeEvent,
+  useYouTubePlayer,
+  YoutubeError,
+  YoutubeView,
+} from 'react-native-youtube-bridge';
 import { LoadingSkeleton } from '@/components/loading-skeleton';
 import { ReelOverlay } from '@/components/reel-overlay';
 import { useOEmbed } from '@/hooks/use-oembed';
@@ -54,128 +57,284 @@ interface ReelItemProps {
 
 const PROGRESS_POLL_MS = 250; // ~4 Hz per Amendment E
 const MUTED_FALLBACK_DELAY_MS = 2000;
-const IDLE_EMBED_ERROR_DELAY_MS = 3500; // >3s idle after ready while active
+const PLAYER_ORIGIN = 'https://com.studyreels.app';
+const PLAYER_WEBVIEW_URL = 'https://com.studyreels.app/';
 
-/**
- * Fixes two issues in react-native-youtube-iframe@2.4.1's remote iframe_v2.html
- * without patching node_modules:
- * 1) iframe_v2.html listens for raw strings ("playVideo") while v2.4.1 sends
- *    JSON ('{"eventName":"playVideo","meta":{}}'), silently dropping commands.
- * 2) iframe_v2.html wraps #player in .container { height: 0; padding-bottom: 56.25% },
- *    forcing a 16:9 horizontal band regardless of the height prop passed to WebView.
- */
-const PLAYER_BRIDGE_SCRIPT = `
-(function () {
-  var cssId = 'studyreels-fullscreen-css';
-  function applyFullscreenCss() {
-    if (!document.head || document.getElementById(cssId)) return;
-    var style = document.createElement('style');
-    style.id = cssId;
-    style.textContent =
-      'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; background: #000 !important; }' +
-      '.container { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; padding-bottom: 0 !important; margin: 0 !important; }' +
-      '.video, iframe { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; }';
-    document.head.appendChild(style);
-  }
-
-  window.__srWantsPlay = false;
-  window.__srWantsMute = false;
-
-  function applyCommand(eventName, meta) {
-    if (eventName === 'playVideo') window.__srWantsPlay = true;
-    if (eventName === 'pauseVideo') window.__srWantsPlay = false;
-    if (eventName === 'muteVideo') window.__srWantsMute = true;
-    if (eventName === 'unMuteVideo') window.__srWantsMute = false;
-
-    if (typeof player === 'undefined' || !player) return;
-    try {
-      switch (eventName) {
-        case 'playVideo':
-          if (typeof player.playVideo === 'function') player.playVideo();
-          break;
-        case 'pauseVideo':
-          if (typeof player.pauseVideo === 'function') player.pauseVideo();
-          break;
-        case 'muteVideo':
-          if (typeof player.mute === 'function') player.mute();
-          // Re-nudge playback if muted-autoplay fallback triggered while wanting play
-          if (window.__srWantsPlay && typeof player.playVideo === 'function') {
-            player.playVideo();
-          }
-          break;
-        case 'unMuteVideo':
-          if (typeof player.unMute === 'function') player.unMute();
-          break;
-        case 'setVolume':
-          if (meta && typeof meta.volume === 'number' && typeof player.setVolume === 'function') {
-            player.setVolume(meta.volume);
-          }
-          break;
-        case 'setPlaybackRate':
-          if (meta && typeof meta.playbackRate === 'number' && typeof player.setPlaybackRate === 'function') {
-            player.setPlaybackRate(meta.playbackRate);
-          }
-          break;
-      }
-    } catch (e) {}
-  }
-
-  function handleMessage(event) {
-    var raw = event && event.data;
-    if (typeof raw !== 'string' || raw.charAt(0) !== '{') return;
-    try {
-      var parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.eventName === 'string') {
-        applyCommand(parsed.eventName, parsed.meta);
-      }
-    } catch (e) {}
-  }
-
-  window.addEventListener('message', handleMessage);
-  document.addEventListener('message', handleMessage);
-  document.addEventListener('DOMContentLoaded', applyFullscreenCss);
-  applyFullscreenCss();
-})();
-true;
-`;
-
-const PLAYER_CSS_AFTER_LOAD_SCRIPT = `
-(function () {
-  var cssId = 'studyreels-fullscreen-css';
-  if (document.head && !document.getElementById(cssId)) {
-    var style = document.createElement('style');
-    style.id = cssId;
-    style.textContent =
-      'html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; background: #000 !important; }' +
-      '.container { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100% !important; padding-bottom: 0 !important; margin: 0 !important; }' +
-      '.video, iframe { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; }';
-    document.head.appendChild(style);
-  }
-  var iframe = document.querySelector('iframe');
-  if (iframe) {
-    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
-    iframe.style.width = '100%';
-    iframe.style.height = '100%';
-  }
-})();
-true;
-`;
-
-function getPlayerErrorMessage(code: string): string {
-  if (
-    code === 'embed_not_allowed' ||
-    code === 'same_as_error_150' ||
-    code === '101' ||
-    code === '150' ||
-    code === '152' ||
-    code === '153'
-  ) {
+function getPlayerErrorMessage(error: YoutubeError): string {
+  const code = Number(error?.code);
+  if (code === 101 || code === 150 || code === 152 || code === 153) {
     return "This video can't be played here.";
   }
-  if (code === 'video_not_found' || code === '100') {
+  if (code === 100) {
     return 'This video is unavailable.';
   }
+  if (code === 1001 || code === 1003) {
+    return "This video can't be played here.";
+  }
   return "Couldn't load this video.";
+}
+
+interface ReelPlayerSurfaceProps {
+  videoId: string;
+  width: number;
+  height: number;
+  shouldPlay: boolean;
+  isActive: boolean;
+  isAppActive: boolean;
+  isMuted: boolean;
+  mutedStart: boolean;
+  hasUnmutedManually: boolean;
+  isOffline: boolean;
+  onReady: () => void;
+  onPlaying: () => void;
+  onEnded: () => void;
+  onProgress: (ratio: number) => void;
+  onAutoMuteFallback: () => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Isolated player surface so unmounting outside the preload window or on retry
+ * cleanly tears down the YoutubePlayer controller and WebView.
+ */
+function ReelPlayerSurface({
+  videoId,
+  width,
+  height,
+  shouldPlay,
+  isActive,
+  isAppActive,
+  isMuted,
+  mutedStart,
+  hasUnmutedManually,
+  isOffline,
+  onReady,
+  onPlaying,
+  onEnded,
+  onProgress,
+  onAutoMuteFallback,
+  onError,
+}: ReelPlayerSurfaceProps) {
+  const [ready, setReady] = useState(false);
+  const [hasReachedPlaying, setHasReachedPlaying] = useState(false);
+  const playerStateRef = useRef<PlayerState>(PlayerState.UNSTARTED);
+  const hasReachedPlayingRef = useRef(false);
+  const shouldPlayRef = useRef(shouldPlay);
+  shouldPlayRef.current = shouldPlay;
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
+  const hasUnmutedManuallyRef = useRef(hasUnmutedManually);
+  hasUnmutedManuallyRef.current = hasUnmutedManually;
+
+  // Note: initial autoplay is enabled only if this reel mounts as active + playable
+  const initialAutoplayRef = useRef(shouldPlay);
+  const initialMutedRef = useRef(mutedStart);
+
+  const player = useYouTubePlayer(videoId, {
+    autoplay: initialAutoplayRef.current,
+    playsinline: true,
+    controls: false,
+    rel: false,
+    loop: false,
+    muted: initialMutedRef.current,
+    origin: PLAYER_ORIGIN,
+  });
+
+  useYouTubeEvent(player, 'ready', () => {
+    setReady(true);
+    onReady();
+    if (shouldPlayRef.current) {
+      if (isMutedRef.current) {
+        player.mute();
+      } else {
+        player.unMute();
+      }
+      player.play();
+    } else {
+      player.pause();
+    }
+  });
+
+  useYouTubeEvent(player, 'stateChange', (state) => {
+    playerStateRef.current = state;
+    if (state === PlayerState.PLAYING) {
+      hasReachedPlayingRef.current = true;
+      setHasReachedPlaying(true);
+      onPlaying();
+    } else if (state === PlayerState.ENDED && isActive && isAppActive) {
+      onProgress(1);
+      onEnded();
+    }
+  });
+
+  useYouTubeEvent(player, 'autoplayBlocked', () => {
+    if (!shouldPlayRef.current || hasUnmutedManuallyRef.current) return;
+    player.mute();
+    player.play();
+    onAutoMuteFallback();
+  });
+
+  useYouTubeEvent(player, 'error', (err) => {
+    const code = Number(err?.code);
+    if (isOffline && (code === 1001 || code === 1003)) {
+      onError("You're offline. Reconnect to play this video.");
+      return;
+    }
+    onError(getPlayerErrorMessage(err));
+  });
+
+  // Sync play/pause whenever active state, app foreground, or user pause changes
+  useEffect(() => {
+    if (!ready) return;
+    if (shouldPlay) {
+      player.play();
+    } else {
+      player.pause();
+    }
+  }, [ready, shouldPlay, player]);
+
+  // Sync mute state whenever mutedStart, auto-mute fallback, or user unmute changes
+  useEffect(() => {
+    if (!ready) return;
+    if (isMuted) {
+      player.mute();
+    } else {
+      player.unMute();
+    }
+  }, [ready, isMuted, player]);
+
+  // Reset per-active-session flags when scrolling away
+  useEffect(() => {
+    if (!isActive) {
+      hasReachedPlayingRef.current = false;
+      setHasReachedPlaying(false);
+      playerStateRef.current = PlayerState.UNSTARTED;
+    }
+  }, [isActive]);
+
+  // Muted-autoplay fallback (~2s): if unmuted autoplay is blocked on Android WebView,
+  // mute + play and surface the bottom-center "Tap to unmute" pill.
+  useEffect(() => {
+    if (
+      !shouldPlay ||
+      !ready ||
+      mutedStart ||
+      isMuted ||
+      hasUnmutedManually ||
+      hasReachedPlaying
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled || hasReachedPlayingRef.current) return;
+      if (playerStateRef.current === PlayerState.PLAYING) return;
+      try {
+        const currentTime = await player.getCurrentTime();
+        if (typeof currentTime === 'number' && currentTime > 0) {
+          hasReachedPlayingRef.current = true;
+          setHasReachedPlaying(true);
+          onPlaying();
+          return;
+        }
+      } catch {
+        // Proceed with muted fallback if time query fails
+      }
+      if (!cancelled && !hasReachedPlayingRef.current && shouldPlayRef.current) {
+        player.mute();
+        player.play();
+        onAutoMuteFallback();
+      }
+    }, MUTED_FALLBACK_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    shouldPlay,
+    ready,
+    mutedStart,
+    isMuted,
+    hasUnmutedManually,
+    hasReachedPlaying,
+    player,
+    onPlaying,
+    onAutoMuteFallback,
+  ]);
+
+  // Poll playback position at ~4 Hz strictly while active, playing, ready, and foregrounded
+  useEffect(() => {
+    if (!shouldPlay || !ready) {
+      return;
+    }
+
+    let cancelled = false;
+    const interval = setInterval(async () => {
+      try {
+        const [currentTime, duration] = await Promise.all([
+          player.getCurrentTime(),
+          player.getDuration(),
+        ]);
+        if (
+          !cancelled &&
+          typeof currentTime === 'number' &&
+          typeof duration === 'number' &&
+          duration > 0
+        ) {
+          if (currentTime > 0 && !hasReachedPlayingRef.current) {
+            hasReachedPlayingRef.current = true;
+            setHasReachedPlaying(true);
+            onPlaying();
+          }
+          onProgress(Math.max(0, Math.min(1, currentTime / duration)));
+        }
+      } catch {
+        // Ignore transient bridge errors during scroll/unmount
+      }
+    }, PROGRESS_POLL_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [shouldPlay, ready, player, onPlaying, onProgress]);
+
+  const handleWebViewHttpError = useCallback(() => {
+    onError(
+      isOffline
+        ? "You're offline. Reconnect to play this video."
+        : "This video can't be played here."
+    );
+  }, [isOffline, onError]);
+
+  const webViewProps = useMemo(
+    () => ({
+      mediaPlaybackRequiresUserAction: false,
+      allowsInlineMediaPlayback: true,
+      allowsFullscreenVideo: false,
+      setSupportMultipleWindows: false,
+      androidLayerType: 'hardware' as const,
+      scrollEnabled: false,
+      bounces: false,
+      onHttpError: handleWebViewHttpError,
+    }),
+    [handleWebViewHttpError]
+  );
+
+  return (
+    <YoutubeView
+      player={player}
+      width={width}
+      height={height}
+      useInlineHtml
+      webViewUrl={PLAYER_WEBVIEW_URL}
+      style={StyleSheet.absoluteFill}
+      webViewStyle={[StyleSheet.absoluteFill, styles.webView]}
+      webViewProps={webViewProps}
+    />
+  );
 }
 
 export const ReelItem = React.memo(function ReelItem({
@@ -202,9 +361,7 @@ export const ReelItem = React.memo(function ReelItem({
   const viewportWidth = width > 0 ? width : windowDims.width;
   const viewportHeight = height > 0 ? height : windowDims.height;
 
-  const playerRef = useRef<YoutubeIframeRef>(null);
   const [isReady, setIsReady] = useState(false);
-  const [playerState, setPlayerState] = useState<string>('unstarted');
   const [hasReachedPlaying, setHasReachedPlaying] = useState(false);
   const [isUserPaused, setIsUserPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(mutedStart);
@@ -221,11 +378,6 @@ export const ReelItem = React.memo(function ReelItem({
   const playFlashScale = useSharedValue(0.85);
   const heartOpacity = useSharedValue(0);
   const heartScale = useSharedValue(0.5);
-
-  const playerStateRef = useRef(playerState);
-  playerStateRef.current = playerState;
-  const hasReachedPlayingRef = useRef(hasReachedPlaying);
-  hasReachedPlayingRef.current = hasReachedPlaying;
 
   const shouldPlay = isActive && isAppActive && !isUserPaused && !playerError;
   const showUnmutePill =
@@ -249,7 +401,6 @@ export const ReelItem = React.memo(function ReelItem({
       setProgress(0);
       setDidAutoMuteFallback(false);
       setHasReachedPlaying(false);
-      setPlayerState('unstarted');
     } else {
       onWatchActive(reel.id);
     }
@@ -261,134 +412,10 @@ export const ReelItem = React.memo(function ReelItem({
       setIsReady(false);
       setPlayerError(null);
       setProgress(0);
-      setPlayerState('unstarted');
       setHasReachedPlaying(false);
       setDidAutoMuteFallback(false);
     }
   }, [shouldMountPlayer]);
-
-  // Muted-autoplay fallback (~2s): if unmuted autoplay is blocked on Android WebView,
-  // silently mute and show the "Tap to unmute" pill so playback starts without gesture.
-  useEffect(() => {
-    if (
-      !shouldPlay ||
-      !isReady ||
-      !shouldMountPlayer ||
-      mutedStart ||
-      isMuted ||
-      hasUnmutedManually ||
-      hasReachedPlaying
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      if (cancelled || hasReachedPlayingRef.current) return;
-      if (playerStateRef.current === 'playing') return;
-      try {
-        const currentTime = await playerRef.current?.getCurrentTime();
-        if (typeof currentTime === 'number' && currentTime > 0) {
-          setHasReachedPlaying(true);
-          return;
-        }
-      } catch {
-        // Proceed with muted fallback if time query fails
-      }
-      if (!cancelled && !hasReachedPlayingRef.current) {
-        setIsMuted(true);
-        setDidAutoMuteFallback(true);
-      }
-    }, MUTED_FALLBACK_DELAY_MS);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    shouldPlay,
-    isReady,
-    shouldMountPlayer,
-    mutedStart,
-    isMuted,
-    hasUnmutedManually,
-    hasReachedPlaying,
-  ]);
-
-  // Idle embed fallback (>3s): if player remains unstarted/idle ("Watch on YouTube")
-  // more than 3.5s after ready while active, replace it with the error fallback card.
-  useEffect(() => {
-    if (!shouldPlay || !isReady || !shouldMountPlayer || hasReachedPlaying) {
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      if (cancelled || hasReachedPlayingRef.current) return;
-      const state = playerStateRef.current;
-      if (state === 'playing' || state === 'buffering') return;
-      try {
-        const currentTime = await playerRef.current?.getCurrentTime();
-        if (typeof currentTime === 'number' && currentTime > 0) {
-          setHasReachedPlaying(true);
-          return;
-        }
-      } catch {
-        // Treat idle unreachable player as embed error below
-      }
-      if (
-        !cancelled &&
-        !hasReachedPlayingRef.current &&
-        playerStateRef.current !== 'playing' &&
-        playerStateRef.current !== 'buffering'
-      ) {
-        setPlayerError("This video can't be played here.");
-        setIsReady(false);
-      }
-    }, IDLE_EMBED_ERROR_DELAY_MS);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [shouldPlay, isReady, shouldMountPlayer, hasReachedPlaying, retryKey]);
-
-  // Poll playback position at ~4 Hz only while active, playing, ready, and foregrounded
-  useEffect(() => {
-    if (!shouldPlay || !isReady || !shouldMountPlayer) {
-      return;
-    }
-
-    let cancelled = false;
-    const interval = setInterval(async () => {
-      try {
-        const ref = playerRef.current;
-        if (!ref) return;
-        const [currentTime, duration] = await Promise.all([
-          ref.getCurrentTime(),
-          ref.getDuration(),
-        ]);
-        if (
-          !cancelled &&
-          typeof currentTime === 'number' &&
-          typeof duration === 'number' &&
-          duration > 0
-        ) {
-          if (currentTime > 0 && !hasReachedPlayingRef.current) {
-            setHasReachedPlaying(true);
-          }
-          setProgress(Math.max(0, Math.min(1, currentTime / duration)));
-        }
-      } catch {
-        // Ignore transient bridge errors during unmount/scroll
-      }
-    }, PROGRESS_POLL_MS);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [shouldPlay, isReady, shouldMountPlayer]);
 
   const triggerPlayPauseFlash = useCallback(
     (icon: 'play' | 'pause') => {
@@ -432,7 +459,6 @@ export const ReelItem = React.memo(function ReelItem({
 
   const handleSingleTap = useCallback(() => {
     if (playerError) return;
-    // First tap on an auto-muted playing reel unmutes instead of pausing
     if (isMuted && didAutoMuteFallback && hasReachedPlaying) {
       handleUnmute();
       return;
@@ -492,38 +518,27 @@ export const ReelItem = React.memo(function ReelItem({
     setPlayerError(null);
   }, []);
 
-  const handleStateChange = useCallback(
-    (state: string) => {
-      setPlayerState(state);
-      if (state === 'playing') {
-        setHasReachedPlaying(true);
-      }
-      if (state === 'ended' && isActive && isAppActive) {
-        setProgress(1);
-        onVideoEnded(index);
-      }
-    },
-    [isActive, isAppActive, onVideoEnded, index]
-  );
-
-  const handlePlayerError = useCallback((error: string) => {
-    setPlayerError(getPlayerErrorMessage(String(error)));
-    setIsReady(false);
+  const handlePlayerPlaying = useCallback(() => {
+    setHasReachedPlaying(true);
   }, []);
 
-  const handleWebViewError = useCallback(() => {
-    setPlayerError(
-      isOffline
-        ? "You're offline. Reconnect to play this video."
-        : "This video can't be played here."
-    );
+  const handlePlayerEnded = useCallback(() => {
+    onVideoEnded(index);
+  }, [onVideoEnded, index]);
+
+  const handleAutoMuteFallback = useCallback(() => {
+    setIsMuted(true);
+    setDidAutoMuteFallback(true);
+  }, []);
+
+  const handlePlayerError = useCallback((message: string) => {
+    setPlayerError(message);
     setIsReady(false);
-  }, [isOffline]);
+  }, []);
 
   const handleRetry = useCallback(() => {
     setPlayerError(null);
     setIsReady(false);
-    setPlayerState('unstarted');
     setHasReachedPlaying(false);
     setDidAutoMuteFallback(false);
     setRetryKey((k) => k + 1);
@@ -565,63 +580,31 @@ export const ReelItem = React.memo(function ReelItem({
     transform: [{ scale: heartScale.value }],
   }));
 
-  const initialPlayerParams = useMemo(
-    () =>
-      ({
-        autoplay: 1,
-        playsinline: 1,
-        controls: 0,
-        rel: 0,
-        modestbranding: 1,
-        mute: mutedStart ? 1 : 0,
-        preventFullScreen: true,
-        iv_load_policy: 3,
-        loop: false,
-      }) as unknown as InitialPlayerParams,
-    [mutedStart]
-  );
-
-  const webViewProps = useMemo(
-    () => ({
-      mediaPlaybackRequiresUserAction: false,
-      allowsInlineMediaPlayback: true,
-      allowsFullscreenVideo: false,
-      setSupportMultipleWindows: false,
-      androidLayerType: 'hardware' as const,
-      javaScriptEnabled: true,
-      domStorageEnabled: true,
-      scrollEnabled: false,
-      bounces: false,
-      injectedJavaScriptBeforeContentLoaded: PLAYER_BRIDGE_SCRIPT,
-      injectedJavaScript: PLAYER_CSS_AFTER_LOAD_SCRIPT,
-      onError: handleWebViewError,
-      onHttpError: handleWebViewError,
-    }),
-    [handleWebViewError]
-  );
-
   return (
     <View
       style={[styles.container, { width: viewportWidth, height: viewportHeight }]}
     >
-      {/* Full-screen YouTube IFrame player (mounted ONLY inside preload window) */}
+      {/* Full-screen YouTube player (mounted ONLY inside preload window) */}
       <View style={[StyleSheet.absoluteFill, styles.playerWrapper]}>
         {shouldMountPlayer && !playerError ? (
-          <YoutubePlayer
+          <ReelPlayerSurface
             key={`${reel.id}-${retryKey}`}
-            ref={playerRef}
+            videoId={reel.id}
             width={viewportWidth}
             height={viewportHeight}
-            play={shouldPlay}
-            mute={isMuted}
-            videoId={reel.id}
+            shouldPlay={shouldPlay}
+            isActive={isActive}
+            isAppActive={isAppActive}
+            isMuted={isMuted}
+            mutedStart={mutedStart}
+            hasUnmutedManually={hasUnmutedManually}
+            isOffline={isOffline}
             onReady={handlePlayerReady}
-            onChangeState={handleStateChange}
+            onPlaying={handlePlayerPlaying}
+            onEnded={handlePlayerEnded}
+            onProgress={setProgress}
+            onAutoMuteFallback={handleAutoMuteFallback}
             onError={handlePlayerError}
-            viewContainerStyle={StyleSheet.absoluteFill}
-            webViewStyle={[StyleSheet.absoluteFill, styles.webView]}
-            initialPlayerParams={initialPlayerParams}
-            webViewProps={webViewProps}
           />
         ) : !playerError ? (
           <Image
@@ -632,7 +615,7 @@ export const ReelItem = React.memo(function ReelItem({
         ) : null}
       </View>
 
-      {/* Loading skeleton overlay while WebView/IFrame initializes */}
+      {/* Loading skeleton overlay while WebView/IFrame initializes (never error card) */}
       {shouldMountPlayer && !isReady && !playerError ? (
         <LoadingSkeleton
           thumbnailUrl={meta.thumbnailUrl}
@@ -641,7 +624,7 @@ export const ReelItem = React.memo(function ReelItem({
         />
       ) : null}
 
-      {/* Gesture capture layer over the video surface (leaves bottom overlay & rail interactive) */}
+      {/* Gesture capture layer over the video surface */}
       {!playerError ? (
         <GestureDetector gesture={composedGesture}>
           <View
@@ -654,14 +637,12 @@ export const ReelItem = React.memo(function ReelItem({
                 : `${meta.title}. Playing. Tap to pause, double tap to like.`
             }
           >
-            {/* Static subtle indicator when paused with reduceMotion enabled */}
             {isUserPaused && reduceMotion ? (
               <View style={styles.staticPauseBadge} pointerEvents="none">
                 <Ionicons name="play" size={34} color="#FFFFFF" />
               </View>
             ) : null}
 
-            {/* 300ms animated play/pause icon flash (disabled when reduceMotion is on) */}
             {!reduceMotion ? (
               <Animated.View
                 style={[styles.centerBadge, playFlashStyle]}
@@ -675,7 +656,6 @@ export const ReelItem = React.memo(function ReelItem({
               </Animated.View>
             ) : null}
 
-            {/* Heart burst animation on double tap (disabled when reduceMotion is on) */}
             {!reduceMotion ? (
               <Animated.View
                 style={[styles.heartBurst, heartBurstStyle]}
@@ -688,7 +668,7 @@ export const ReelItem = React.memo(function ReelItem({
         </GestureDetector>
       ) : null}
 
-      {/* Graceful fallback card when video is unavailable, blocked, or embedding disabled */}
+      {/* Error card ONLY on real player / embed / HTTP / network errors */}
       {playerError ? (
         <View style={[StyleSheet.absoluteFill, styles.errorContainer]}>
           <Image
@@ -736,7 +716,7 @@ export const ReelItem = React.memo(function ReelItem({
         </View>
       ) : null}
 
-      {/* Overlay metadata & right action rail */}
+      {/* Bottom-left metadata & right-side action rail */}
       <ReelOverlay
         videoId={reel.id}
         title={meta.title}
