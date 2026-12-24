@@ -8,8 +8,10 @@ export const STORAGE_KEYS = {
   historyMeta: 'studyreels:historyMeta:v1',
   settings: 'studyreels:settings:v1',
   examFilter: 'studyreels:examFilter:v1',
+  onboardingSeen: 'studyreels:onboardingSeen:v1',
+  blockedVideos: 'studyreels:blockedVideos:v1',
   oembedPrefix: 'studyreels:oembed:v1:',
-  apiFeedPrefix: 'studyreels:apifeed:v5:',
+  apiFeedPrefix: 'studyreels:apifeed:v6:',
   apiCallsPrefix: 'studyreels:apiCalls:v1:',
   apiQuotaLatchedPrefix: 'studyreels:apiQuotaLatched:v1:',
 } as const;
@@ -21,12 +23,21 @@ export function getOEmbedStorageKey(videoId: string): string {
   return `${STORAGE_KEYS.oembedPrefix}${videoId}`;
 }
 
+/**
+ * Canonical shared cache-key builder used by both useApiFeed and Subjects Refresh reels.
+ * Empty subject normalizes to 'all'; empty topic normalizes to 'none'.
+ */
 export function getApiFeedStorageKey(
-  filterKey: string,
-  subjectKey: string,
+  filterId: string,
+  subjectKey: string | undefined,
+  topicKey: string | undefined,
   contentLanguage: string
 ): string {
-  return `${STORAGE_KEYS.apiFeedPrefix}${filterKey}:${subjectKey}:${contentLanguage}`;
+  const normalizedSubject =
+    subjectKey && subjectKey.trim().length > 0 ? subjectKey.trim() : 'all';
+  const normalizedTopic =
+    topicKey && topicKey.trim().length > 0 ? topicKey.trim() : 'none';
+  return `${STORAGE_KEYS.apiFeedPrefix}${filterId}:${normalizedSubject}:${normalizedTopic}:${contentLanguage}`;
 }
 
 export function getApiCallsStorageKey(dayKey: string): string {

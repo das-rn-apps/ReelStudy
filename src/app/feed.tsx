@@ -1,9 +1,11 @@
 import React, { useMemo, useRef } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { StyleSheet } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ReelFeed } from '@/components/reel-feed';
 import { useStudyReelsContext } from '@/context/study-reels-context';
+import { getTopicFilterById } from '@/data/filters';
 import { useApiFeed } from '@/hooks/use-api-feed';
 import { getYouTubeThumbnailUrl, isSubject, StudyReel } from '@/types/video';
 
@@ -21,9 +23,10 @@ function seededShuffle(items: StudyReel[], seed: number): StudyReel[] {
 }
 
 export default function FilteredFeedScreen() {
-  const insets = useSafeAreaInsets();
+  const router = useRouter();
   const params = useLocalSearchParams<{
     subject?: string;
+    topic?: string;
     source?: string;
     startId?: string;
     shuffle?: string;
@@ -34,6 +37,7 @@ export default function FilteredFeedScreen() {
     watchHistory,
     historyMeta,
     selectedExamFilter,
+    blockVideo,
   } = useStudyReelsContext();
 
   const isSavedMode = params.source === 'saved';
@@ -41,13 +45,20 @@ export default function FilteredFeedScreen() {
   const isLocalMode = isSavedMode || isHistoryMode;
   const isShuffleMode = params.shuffle === '1' && !isLocalMode;
   const subjectParam = isSubject(params.subject) ? params.subject : undefined;
+  const topicParam = isLocalMode ? null : getTopicFilterById(params.topic);
 
   // Stable seed generated once per mount so likes/bookmarks never re-shuffle active feed
   const shuffleSeedRef = useRef<number>(Math.floor(Math.random() * 1_000_000) + 1);
 
-  // API feed runs only when not in Saved/History mode (reuses existing cache when fresh)
-  const apiFeed = useApiFeed(selectedExamFilter, subjectParam, !isLocalMode);
+  // API feed runs only when not in Saved/History mode (reuses existing v6 cache when fresh)
+  const apiFeed = useApiFeed(
+    selectedExamFilter,
+    subjectParam,
+    topicParam,
+    !isLocalMode
+  );
 
+  // Saved/History modes are intentionally NOT filtered by language/class/subject/topic/blocked
   const savedVideos = useMemo<StudyReel[]>(() => {
     if (!isSavedMode) return [];
     return bookmarks.map(
@@ -87,7 +98,14 @@ export default function FilteredFeedScreen() {
       return seededShuffle(apiFeed.videos, shuffleSeedRef.current);
     }
     return apiFeed.videos;
-  }, [isSavedMode, isHistoryMode, isShuffleMode, savedVideos, historyVideos, apiFeed.videos]);
+  }, [
+    isSavedMode,
+    isHistoryMode,
+    isShuffleMode,
+    savedVideos,
+    historyVideos,
+    apiFeed.videos,
+  ]);
 
   const initialIndex = useMemo(() => {
     if (isShuffleMode || !params.startId) return 0;
@@ -105,15 +123,25 @@ export default function FilteredFeedScreen() {
 
   const contextLabel = isLocalMode
     ? undefined
-    : subjectParam
-      ? `${selectedExamFilter.label} • ${subjectParam}`
-      : selectedExamFilter.label;
+    : [selectedExamFilter.label, subjectParam, topicParam?.label]
+        .filter((part): part is string => Boolean(part))
+        .join(' • ');
+
+  const handleTryWithoutTopic = topicParam
+    ? () =>
+        router.replace(
+          subjectParam
+            ? `/feed?subject=${encodeURIComponent(subjectParam)}`
+            : '/feed'
+        )
+    : undefined;
 
   return (
-    <>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar style="light" />
       <ReelFeed
         videos={videos}
+        allBlocked={isLocalMode ? false : apiFeed.allBlocked}
         loading={isLocalMode ? false : apiFeed.loading}
         error={isLocalMode ? null : apiFeed.error}
         fromCache={isLocalMode ? false : apiFeed.fromCache}
@@ -122,7 +150,8 @@ export default function FilteredFeedScreen() {
         onRetry={isLocalMode ? undefined : apiFeed.retry}
         initialIndex={initialIndex}
         showBackButton
-        overlayBottomInset={insets.bottom}
+        safeAreaTopApplied
+        overlayBottomInset={16}
         contextLabel={contextLabel}
         emptyTitle={
           isSavedMode
@@ -136,9 +165,25 @@ export default function FilteredFeedScreen() {
             ? 'Bookmark reels from the feed to watch them here.'
             : isHistoryMode
               ? 'Reels appear here once they start playing.'
-              : 'Try another Class/Exam or subject.'
+              : topicParam
+                ? 'Try removing the topic filter or picking another subject.'
+                : 'Try another Class/Exam or subject.'
+        }
+        emptyCtaLabel={topicParam ? 'Try without topic' : undefined}
+        onEmptyCta={handleTryWithoutTopic}
+        onNotInterested={
+          isLocalMode
+            ? undefined
+            : (videoId) => blockVideo(videoId, 'not_interested')
         }
       />
-    </>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+});

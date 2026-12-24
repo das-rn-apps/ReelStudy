@@ -8,6 +8,7 @@ import React, {
   useRef,
 } from 'react';
 import { DEFAULT_EXAM_FILTER, getExamFilterById } from '@/data/filters';
+import { getPacificDayKey } from '@/lib/youtube-config';
 import {
   getApiCallsStorageKey,
   getApiQuotaLatchedStorageKey,
@@ -19,9 +20,10 @@ import {
   STORAGE_KEYS,
   subscribeStorageError,
 } from '@/storage/local';
-import { getPacificDayKey } from '@/lib/youtube-config';
 import {
   AppSettings,
+  BlockedVideoEntry,
+  BlockReason,
   ContentLanguage,
   DEFAULT_SETTINGS,
   ExamFilter,
@@ -38,8 +40,11 @@ interface StudyReelsState {
   savedReelsMeta: Record<string, StudyReel>;
   watchHistory: WatchHistoryEntry[];
   historyMeta: Record<string, HistoryMetaEntry>;
+  blockedVideos: Record<string, BlockedVideoEntry>;
   settings: AppSettings;
   selectedExamFilter: ExamFilter;
+  onboardingSeen: boolean;
+  feedRefreshNonce: number;
   apiCallsToday: number;
   apiCallsDayKey: string;
   hydrated: boolean;
@@ -55,8 +60,10 @@ type Action =
         savedReelsMeta: Record<string, StudyReel>;
         watchHistory: WatchHistoryEntry[];
         historyMeta: Record<string, HistoryMetaEntry>;
+        blockedVideos: Record<string, BlockedVideoEntry>;
         settings: AppSettings;
         selectedExamFilter: ExamFilter;
+        onboardingSeen: boolean;
         apiCallsToday: number;
         apiCallsDayKey: string;
       };
@@ -74,8 +81,11 @@ type Action =
         historyMeta: Record<string, HistoryMetaEntry>;
       };
     }
+  | { type: 'SET_BLOCKED_VIDEOS'; payload: Record<string, BlockedVideoEntry> }
   | { type: 'SET_SETTINGS'; payload: AppSettings }
   | { type: 'SET_EXAM_FILTER'; payload: ExamFilter }
+  | { type: 'SET_ONBOARDING_SEEN'; payload: boolean }
+  | { type: 'BUMP_FEED_REFRESH_NONCE' }
   | { type: 'SET_API_CALLS'; payload: { count: number; dayKey: string } }
   | { type: 'SET_STORAGE_ERROR'; payload: boolean }
   | { type: 'CLEAR_ALL'; payload: { dayKey: string } };
@@ -86,8 +96,12 @@ const initialState: StudyReelsState = {
   savedReelsMeta: {},
   watchHistory: [],
   historyMeta: {},
+  blockedVideos: {},
   settings: DEFAULT_SETTINGS,
   selectedExamFilter: DEFAULT_EXAM_FILTER,
+  // Default true prior to hydration so returning users never see a flicker
+  onboardingSeen: true,
+  feedRefreshNonce: 0,
   apiCallsToday: 0,
   apiCallsDayKey: getPacificDayKey(),
   hydrated: false,
@@ -169,6 +183,25 @@ function sanitizeHistoryMeta(
   return out;
 }
 
+function sanitizeBlockedVideos(
+  value: unknown
+): Record<string, BlockedVideoEntry> {
+  if (typeof value !== 'object' || value === null) return {};
+  const out: Record<string, BlockedVideoEntry> = {};
+  for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!id || typeof entry !== 'object' || entry === null) continue;
+    const candidate = entry as Partial<BlockedVideoEntry>;
+    if (
+      (candidate.reason === 'not_interested' ||
+        candidate.reason === 'embed_error') &&
+      typeof candidate.at === 'number'
+    ) {
+      out[id] = { reason: candidate.reason, at: candidate.at };
+    }
+  }
+  return out;
+}
+
 function sanitizeHistory(value: unknown): WatchHistoryEntry[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -245,10 +278,16 @@ function reducer(state: StudyReelsState, action: Action): StudyReelsState {
         watchHistory: action.payload.watchHistory,
         historyMeta: action.payload.historyMeta,
       };
+    case 'SET_BLOCKED_VIDEOS':
+      return { ...state, blockedVideos: action.payload };
     case 'SET_SETTINGS':
       return { ...state, settings: action.payload };
     case 'SET_EXAM_FILTER':
       return { ...state, selectedExamFilter: action.payload };
+    case 'SET_ONBOARDING_SEEN':
+      return { ...state, onboardingSeen: action.payload };
+    case 'BUMP_FEED_REFRESH_NONCE':
+      return { ...state, feedRefreshNonce: state.feedRefreshNonce + 1 };
     case 'SET_API_CALLS':
       return {
         ...state,
@@ -265,8 +304,11 @@ function reducer(state: StudyReelsState, action: Action): StudyReelsState {
         savedReelsMeta: {},
         watchHistory: [],
         historyMeta: {},
+        blockedVideos: {},
         settings: DEFAULT_SETTINGS,
         selectedExamFilter: DEFAULT_EXAM_FILTER,
+        onboardingSeen: false,
+        feedRefreshNonce: state.feedRefreshNonce + 1,
         apiCallsToday: 0,
         apiCallsDayKey: action.payload.dayKey,
       };
@@ -283,9 +325,14 @@ export interface StudyReelsContextValue {
   savedReelsMeta: Record<string, StudyReel>;
   watchHistory: WatchHistoryEntry[];
   historyMeta: Record<string, HistoryMetaEntry>;
+  blockedVideos: Record<string, BlockedVideoEntry>;
+  blockedIds: ReadonlySet<string>;
+  blockedCount: number;
   settings: AppSettings;
   selectedExamFilter: ExamFilter;
   selectedContentLanguage: ContentLanguage;
+  onboardingSeen: boolean;
+  feedRefreshNonce: number;
   apiCallsToday: number;
   hydrated: boolean;
   storageError: boolean;
@@ -295,9 +342,13 @@ export interface StudyReelsContextValue {
   refreshSavedMetaViaOEmbed: (videoId: string) => Promise<boolean>;
   recordWatch: (reel: StudyReel) => void;
   removeHistoryItem: (videoId: string) => void;
+  blockVideo: (videoId: string, reason: BlockReason) => void;
+  clearBlockedVideos: () => Promise<void>;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   setExamFilter: (filter: ExamFilter) => void;
   setContentLanguage: (language: ContentLanguage) => void;
+  dismissOnboarding: () => void;
+  bumpFeedRefreshNonce: () => void;
   refreshApiCallsToday: () => Promise<number>;
   recordApiCallAttempt: () => Promise<number>;
   latchDailyQuotaReached: () => Promise<void>;
@@ -328,8 +379,10 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
         rawSavedMeta,
         rawHistory,
         rawHistoryMeta,
+        rawBlockedVideos,
         rawSettings,
         rawExamFilterId,
+        rawOnboardingSeen,
         rawCalls,
       ] = await Promise.all([
         getJSON<unknown>(STORAGE_KEYS.likes),
@@ -337,8 +390,10 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
         getJSON<unknown>(STORAGE_KEYS.savedMeta),
         getJSON<unknown>(STORAGE_KEYS.watchHistory),
         getJSON<unknown>(STORAGE_KEYS.historyMeta),
+        getJSON<unknown>(STORAGE_KEYS.blockedVideos),
         getJSON<unknown>(STORAGE_KEYS.settings),
         getJSON<unknown>(STORAGE_KEYS.examFilter),
+        getJSON<unknown>(STORAGE_KEYS.onboardingSeen),
         getJSON<unknown>(getApiCallsStorageKey(dayKey)),
       ]);
 
@@ -351,10 +406,12 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
           savedReelsMeta: sanitizeSavedMeta(rawSavedMeta),
           watchHistory: sanitizeHistory(rawHistory),
           historyMeta: sanitizeHistoryMeta(rawHistoryMeta),
+          blockedVideos: sanitizeBlockedVideos(rawBlockedVideos),
           settings: sanitizeSettings(rawSettings),
           selectedExamFilter: getExamFilterById(
             typeof rawExamFilterId === 'string' ? rawExamFilterId : undefined
           ),
+          onboardingSeen: rawOnboardingSeen === true,
           apiCallsToday: sanitizeCount(rawCalls),
           apiCallsDayKey: dayKey,
         },
@@ -519,6 +576,24 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     void setJSON(STORAGE_KEYS.historyMeta, nextMeta);
   }, []);
 
+  const blockVideo = useCallback(
+    (videoId: string, reason: BlockReason): void => {
+      if (!videoId) return;
+      const next: Record<string, BlockedVideoEntry> = {
+        ...stateRef.current.blockedVideos,
+        [videoId]: { reason, at: Date.now() },
+      };
+      dispatch({ type: 'SET_BLOCKED_VIDEOS', payload: next });
+      void setJSON(STORAGE_KEYS.blockedVideos, next);
+    },
+    []
+  );
+
+  const clearBlockedVideos = useCallback(async (): Promise<void> => {
+    dispatch({ type: 'SET_BLOCKED_VIDEOS', payload: {} });
+    await remove(STORAGE_KEYS.blockedVideos);
+  }, []);
+
   const updateSetting = useCallback(
     <K extends keyof AppSettings>(key: K, value: AppSettings[K]): void => {
       const next: AppSettings = { ...stateRef.current.settings, [key]: value };
@@ -547,6 +622,15 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
+  const dismissOnboarding = useCallback((): void => {
+    dispatch({ type: 'SET_ONBOARDING_SEEN', payload: true });
+    void setJSON(STORAGE_KEYS.onboardingSeen, true);
+  }, []);
+
+  const bumpFeedRefreshNonce = useCallback((): void => {
+    dispatch({ type: 'BUMP_FEED_REFRESH_NONCE' });
+  }, []);
+
   const refreshApiCallsToday = useCallback(async (): Promise<number> => {
     const dayKey = getPacificDayKey();
     const raw = await getJSON<unknown>(getApiCallsStorageKey(dayKey));
@@ -572,7 +656,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
 
   const clearApiCache = useCallback(async (): Promise<void> => {
     await removeByPrefixes([
-      STORAGE_KEYS.apiFeedPrefix,
+      'studyreels:apifeed:',
       STORAGE_KEYS.apiCallsPrefix,
       STORAGE_KEYS.apiQuotaLatchedPrefix,
     ]);
@@ -580,6 +664,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       type: 'SET_API_CALLS',
       payload: { count: 0, dayKey: getPacificDayKey() },
     });
+    dispatch({ type: 'BUMP_FEED_REFRESH_NONCE' });
   }, []);
 
   const clearWatchHistory = useCallback(async (): Promise<void> => {
@@ -601,10 +686,12 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       remove(STORAGE_KEYS.savedMeta),
       remove(STORAGE_KEYS.watchHistory),
       remove(STORAGE_KEYS.historyMeta),
+      remove(STORAGE_KEYS.blockedVideos),
       remove(STORAGE_KEYS.settings),
       remove(STORAGE_KEYS.examFilter),
+      remove(STORAGE_KEYS.onboardingSeen),
       removeByPrefixes([
-        STORAGE_KEYS.apiFeedPrefix,
+        'studyreels:apifeed:',
         STORAGE_KEYS.apiCallsPrefix,
         STORAGE_KEYS.apiQuotaLatchedPrefix,
       ]),
@@ -616,6 +703,11 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     () => new Set(state.bookmarks),
     [state.bookmarks]
   );
+  const blockedIds = useMemo(
+    () => new Set(Object.keys(state.blockedVideos)),
+    [state.blockedVideos]
+  );
+  const blockedCount = blockedIds.size;
 
   const value = useMemo<StudyReelsContextValue>(
     () => ({
@@ -626,9 +718,14 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       savedReelsMeta: state.savedReelsMeta,
       watchHistory: state.watchHistory,
       historyMeta: state.historyMeta,
+      blockedVideos: state.blockedVideos,
+      blockedIds,
+      blockedCount,
       settings: state.settings,
       selectedExamFilter: state.selectedExamFilter,
       selectedContentLanguage: state.settings.contentLanguage,
+      onboardingSeen: state.onboardingSeen,
+      feedRefreshNonce: state.feedRefreshNonce,
       apiCallsToday: state.apiCallsToday,
       hydrated: state.hydrated,
       storageError: state.storageError,
@@ -638,9 +735,13 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       refreshSavedMetaViaOEmbed,
       recordWatch,
       removeHistoryItem,
+      blockVideo,
+      clearBlockedVideos,
       updateSetting,
       setExamFilter,
       setContentLanguage,
+      dismissOnboarding,
+      bumpFeedRefreshNonce,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,
@@ -656,8 +757,13 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       state.savedReelsMeta,
       state.watchHistory,
       state.historyMeta,
+      state.blockedVideos,
+      blockedIds,
+      blockedCount,
       state.settings,
       state.selectedExamFilter,
+      state.onboardingSeen,
+      state.feedRefreshNonce,
       state.apiCallsToday,
       state.hydrated,
       state.storageError,
@@ -667,9 +773,13 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       refreshSavedMetaViaOEmbed,
       recordWatch,
       removeHistoryItem,
+      blockVideo,
+      clearBlockedVideos,
       updateSetting,
       setExamFilter,
       setContentLanguage,
+      dismissOnboarding,
+      bumpFeedRefreshNonce,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,

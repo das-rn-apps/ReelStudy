@@ -11,8 +11,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SubjectChip } from '@/components/subject-chip';
-import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
+import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { getYouTubeWatchUrl, Subject } from '@/types/video';
 
@@ -30,6 +31,7 @@ interface ReelOverlayProps {
   onToggleLike: () => void;
   onToggleBookmark: () => void;
   onToggleMute: () => void;
+  onNotInterested?: () => void;
 }
 
 export const ReelOverlay = React.memo(function ReelOverlay({
@@ -46,7 +48,9 @@ export const ReelOverlay = React.memo(function ReelOverlay({
   onToggleLike,
   onToggleBookmark,
   onToggleMute,
+  onNotInterested,
 }: ReelOverlayProps) {
+  const modalInsets = useSafeAreaInsets();
   const [menuVisible, setMenuVisible] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
@@ -78,14 +82,26 @@ export const ReelOverlay = React.memo(function ReelOverlay({
     }
   }, [watchUrl]);
 
+  const handleNotInterested = useCallback(() => {
+    setMenuVisible(false);
+    onNotInterested?.();
+  }, [onNotInterested]);
+
   const bottomPadding = Math.max(bottomInset, spacing.lg) + spacing.sm;
 
   return (
     <>
       <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.82)']}
-        locations={[0, 0.45, 1]}
-        style={[styles.gradient, { paddingBottom: bottomPadding }]}
+        colors={['transparent', 'rgba(0,0,0,0.58)', 'rgba(0,0,0,0.92)']}
+        locations={[0, 0.42, 1]}
+        style={[
+          styles.gradient,
+          {
+            paddingBottom: bottomPadding,
+            paddingLeft: Math.max(modalInsets.left, spacing.lg),
+            paddingRight: Math.max(modalInsets.right, spacing.lg),
+          },
+        ]}
         pointerEvents="box-none"
       >
         <View style={styles.row} pointerEvents="box-none">
@@ -215,7 +231,9 @@ export const ReelOverlay = React.memo(function ReelOverlay({
           <Pressable
             style={[
               styles.sheet,
-              { paddingBottom: Math.max(bottomInset, spacing.xl) },
+              {
+                paddingBottom: Math.max(modalInsets.bottom, bottomInset, spacing.xl),
+              },
             ]}
             onPress={(e) => e.stopPropagation()}
           >
@@ -242,6 +260,24 @@ export const ReelOverlay = React.memo(function ReelOverlay({
                 {copiedNotice ? 'Link copied' : 'Copy link'}
               </Text>
             </Pressable>
+
+            {onNotInterested ? (
+              <Pressable
+                onPress={handleNotInterested}
+                accessibilityRole="button"
+                accessibilityLabel="Not interested, hide this video"
+                style={({ pressed }) => [
+                  styles.sheetRow,
+                  styles.sheetDivider,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <Ionicons name="eye-off-outline" size={22} color="#F87171" />
+                <Text style={[styles.sheetRowText, styles.notInterestedText]}>
+                  Not interested
+                </Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         </Pressable>
       </Modal>
@@ -255,8 +291,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingTop: 120,
-    paddingHorizontal: spacing.lg,
+    paddingTop: 140,
     zIndex: 10,
   },
   row: {
@@ -281,7 +316,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
     borderRadius: radii.pill,
-    minHeight: 32,
+    minHeight: MIN_TOUCH_TARGET,
   },
   muteHintText: {
     ...typography.caption,
@@ -290,7 +325,7 @@ const styles = StyleSheet.create({
   },
   author: {
     ...typography.reelAuthor,
-    color: 'rgba(255, 255, 255, 0.88)',
+    color: 'rgba(255, 255, 255, 0.92)',
   },
   title: {
     ...typography.reelTitle,
@@ -303,7 +338,7 @@ const styles = StyleSheet.create({
   },
   duration: {
     ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.75)',
+    color: 'rgba(255, 255, 255, 0.78)',
     fontWeight: '500',
   },
   actionRail: {
@@ -354,8 +389,15 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     minHeight: MIN_TOUCH_TARGET + 8,
   },
+  sheetDivider: {
+    borderTopWidth: HAIRLINE_WIDTH,
+    borderTopColor: '#26262B',
+  },
   sheetRowText: {
     ...typography.rowTitle,
     color: '#F5F5F7',
+  },
+  notInterestedText: {
+    color: '#F87171',
   },
 });
