@@ -17,6 +17,13 @@ import { useSettings } from '@/hooks/use-settings';
 import { YOUTUBE_DAILY_CALL_CEILING } from '@/lib/youtube-config';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
+import { ContentLanguage } from '@/types/video';
+
+const LANGUAGE_OPTIONS: readonly { id: ContentLanguage; label: string }[] = [
+  { id: 'both', label: 'Hindi + English' },
+  { id: 'hindi', label: 'Hindi' },
+  { id: 'english', label: 'English' },
+] as const;
 
 export default function SettingsScreen() {
   const {
@@ -28,8 +35,13 @@ export default function SettingsScreen() {
     clearWatchHistory,
     clearAllData,
   } = useSettings();
-  const { apiCallsToday, refreshApiCallsToday, clearApiCache } =
-    useStudyReelsContext();
+  const {
+    apiCallsToday,
+    selectedContentLanguage,
+    setContentLanguage,
+    refreshApiCallsToday,
+    clearApiCache,
+  } = useStudyReelsContext();
 
   useFocusEffect(
     useCallback(() => {
@@ -202,7 +214,56 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          API Cache & Quota
+          Content Language
+        </Text>
+        <View
+          style={[
+            styles.card,
+            styles.languageCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.rowDesc, { color: colors.textSecondary }]}>
+            Filters feed searches and blocks other regional/foreign scripts.
+          </Text>
+          <View style={styles.languageRow}>
+            {LANGUAGE_OPTIONS.map((option) => {
+              const selected = selectedContentLanguage === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  onPress={() => setContentLanguage(option.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Content language: ${option.label}`}
+                  accessibilityState={{ selected }}
+                  style={({ pressed }) => [
+                    styles.languageChip,
+                    {
+                      backgroundColor: selected
+                        ? colors.accent
+                        : colors.surfaceElevated,
+                      borderColor: selected ? colors.accent : colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.languageChipText,
+                      { color: selected ? '#FFFFFF' : colors.textPrimary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          API Cache &amp; Quota
         </Text>
         <View
           style={[
@@ -414,5 +475,26 @@ const styles = StyleSheet.create({
   },
   aboutBody: {
     ...typography.body,
+  },
+  languageCard: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  languageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  languageChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: HAIRLINE_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  languageChipText: {
+    ...typography.caption,
+    fontWeight: '700',
   },
 });

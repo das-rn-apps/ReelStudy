@@ -28,6 +28,7 @@ export default function FeedScreen() {
         quotaReached={feed.quotaReached}
         feedKey={feed.feedKey}
         onRetry={feed.retry}
+        contextLabel={selectedExamFilter.label}
       />
     </>
   );

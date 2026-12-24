@@ -48,17 +48,16 @@ interface ReelItemProps {
   mutedStart: boolean;
   reduceMotion: boolean;
   bottomInset: number;
+  contextLabel?: string;
   onToggleLike: (videoId: string) => boolean;
   onEnsureLike: (videoId: string) => boolean;
   onToggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
   onVideoEnded: (index: number) => void;
-  onWatchActive: (videoId: string) => void;
+  onWatchActive: (reel: StudyReel) => void;
 }
 
 const PROGRESS_POLL_MS = 250; // ~4 Hz per Amendment E
 const MUTED_FALLBACK_DELAY_MS = 2000;
-const PLAYER_ORIGIN = 'https://com.studyreels.app';
-const PLAYER_WEBVIEW_URL = 'https://com.studyreels.app/';
 
 function getPlayerErrorMessage(error: YoutubeError): string {
   const code = Number(error?.code);
@@ -137,7 +136,6 @@ function ReelPlayerSurface({
     rel: false,
     loop: false,
     muted: initialMutedRef.current,
-    origin: PLAYER_ORIGIN,
   });
 
   useYouTubeEvent(player, 'ready', () => {
@@ -329,7 +327,6 @@ function ReelPlayerSurface({
       width={width}
       height={height}
       useInlineHtml
-      webViewUrl={PLAYER_WEBVIEW_URL}
       style={StyleSheet.absoluteFill}
       webViewStyle={[StyleSheet.absoluteFill, styles.webView]}
       webViewProps={webViewProps}
@@ -351,6 +348,7 @@ export const ReelItem = React.memo(function ReelItem({
   mutedStart,
   reduceMotion,
   bottomInset,
+  contextLabel,
   onToggleLike,
   onEnsureLike,
   onToggleBookmark,
@@ -379,6 +377,8 @@ export const ReelItem = React.memo(function ReelItem({
   const heartOpacity = useSharedValue(0);
   const heartScale = useSharedValue(0.5);
 
+  const recordedWatchRef = useRef(false);
+
   const shouldPlay = isActive && isAppActive && !isUserPaused && !playerError;
   const showUnmutePill =
     !playerError &&
@@ -401,10 +401,9 @@ export const ReelItem = React.memo(function ReelItem({
       setProgress(0);
       setDidAutoMuteFallback(false);
       setHasReachedPlaying(false);
-    } else {
-      onWatchActive(reel.id);
+      recordedWatchRef.current = false;
     }
-  }, [isActive, onWatchActive, reel.id]);
+  }, [isActive]);
 
   // Reset readiness when player unmounts outside the preload window
   useEffect(() => {
@@ -520,7 +519,16 @@ export const ReelItem = React.memo(function ReelItem({
 
   const handlePlayerPlaying = useCallback(() => {
     setHasReachedPlaying(true);
-  }, []);
+    if (!recordedWatchRef.current) {
+      recordedWatchRef.current = true;
+      onWatchActive({
+        ...reel,
+        title: meta.title,
+        author: meta.author,
+        thumbnailUrl: meta.thumbnailUrl,
+      });
+    }
+  }, [onWatchActive, reel, meta.title, meta.author, meta.thumbnailUrl]);
 
   const handlePlayerEnded = useCallback(() => {
     onVideoEnded(index);
@@ -721,7 +729,7 @@ export const ReelItem = React.memo(function ReelItem({
         videoId={reel.id}
         title={meta.title}
         author={meta.author}
-        subject={reel.subject}
+        subject={contextLabel ?? (reel.subject || 'GENERAL')}
         durationLabel={reel.durationLabel}
         isLiked={isLiked}
         isBookmarked={isBookmarked}

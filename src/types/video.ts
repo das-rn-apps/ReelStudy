@@ -18,6 +18,8 @@ export interface ExamFilter {
   videoCategoryId?: string;
 }
 
+export type ContentLanguage = 'both' | 'hindi' | 'english';
+
 export interface StudyReel {
   /** 11-character YouTube video ID */
   id: string;
@@ -27,6 +29,8 @@ export interface StudyReel {
   filterId: string;
   durationLabel?: string;
   thumbnailUrl: string;
+  /** Mapped from snippet.description for matching only; never rendered in UI */
+  description?: string;
 }
 
 export interface WatchHistoryEntry {
@@ -34,10 +38,15 @@ export interface WatchHistoryEntry {
   watchedAt: number;
 }
 
+export interface HistoryMetaEntry extends StudyReel {
+  watchedAt: number;
+}
+
 export interface AppSettings {
   autoplayNext: boolean;
   mutedStart: boolean;
   darkMode: boolean;
+  contentLanguage: ContentLanguage;
 }
 
 export interface OEmbedMetadata {
@@ -71,6 +80,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoplayNext: true,
   mutedStart: false,
   darkMode: true,
+  contentLanguage: 'both',
 };
 
 export function isSubject(value: string | undefined): value is Subject {

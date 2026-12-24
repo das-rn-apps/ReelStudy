@@ -22,10 +22,12 @@ import {
 import { getPacificDayKey } from '@/lib/youtube-config';
 import {
   AppSettings,
+  ContentLanguage,
   DEFAULT_SETTINGS,
   ExamFilter,
   getYouTubeThumbnailUrl,
   getYouTubeWatchUrl,
+  HistoryMetaEntry,
   StudyReel,
   WatchHistoryEntry,
 } from '@/types/video';
@@ -35,6 +37,7 @@ interface StudyReelsState {
   bookmarks: string[];
   savedReelsMeta: Record<string, StudyReel>;
   watchHistory: WatchHistoryEntry[];
+  historyMeta: Record<string, HistoryMetaEntry>;
   settings: AppSettings;
   selectedExamFilter: ExamFilter;
   apiCallsToday: number;
@@ -51,6 +54,7 @@ type Action =
         bookmarks: string[];
         savedReelsMeta: Record<string, StudyReel>;
         watchHistory: WatchHistoryEntry[];
+        historyMeta: Record<string, HistoryMetaEntry>;
         settings: AppSettings;
         selectedExamFilter: ExamFilter;
         apiCallsToday: number;
@@ -63,7 +67,13 @@ type Action =
       payload: { bookmarks: string[]; savedReelsMeta: Record<string, StudyReel> };
     }
   | { type: 'UPSERT_SAVED_META'; payload: { id: string; reel: StudyReel } }
-  | { type: 'SET_HISTORY'; payload: WatchHistoryEntry[] }
+  | {
+      type: 'SET_HISTORY_AND_META';
+      payload: {
+        watchHistory: WatchHistoryEntry[];
+        historyMeta: Record<string, HistoryMetaEntry>;
+      };
+    }
   | { type: 'SET_SETTINGS'; payload: AppSettings }
   | { type: 'SET_EXAM_FILTER'; payload: ExamFilter }
   | { type: 'SET_API_CALLS'; payload: { count: number; dayKey: string } }
@@ -75,6 +85,7 @@ const initialState: StudyReelsState = {
   bookmarks: [],
   savedReelsMeta: {},
   watchHistory: [],
+  historyMeta: {},
   settings: DEFAULT_SETTINGS,
   selectedExamFilter: DEFAULT_EXAM_FILTER,
   apiCallsToday: 0,
@@ -125,6 +136,39 @@ function sanitizeSavedMeta(value: unknown): Record<string, StudyReel> {
   return out;
 }
 
+function sanitizeHistoryMeta(
+  value: unknown
+): Record<string, HistoryMetaEntry> {
+  if (typeof value !== 'object' || value === null) return {};
+  const out: Record<string, HistoryMetaEntry> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      typeof (entry as HistoryMetaEntry).id === 'string' &&
+      typeof (entry as HistoryMetaEntry).title === 'string' &&
+      typeof (entry as HistoryMetaEntry).author === 'string' &&
+      typeof (entry as HistoryMetaEntry).watchedAt === 'number'
+    ) {
+      const meta = entry as HistoryMetaEntry;
+      out[key] = {
+        id: meta.id,
+        title: meta.title,
+        author: meta.author,
+        subject: meta.subject ?? 'General',
+        filterId: typeof meta.filterId === 'string' ? meta.filterId : 'all',
+        durationLabel: meta.durationLabel,
+        thumbnailUrl:
+          typeof meta.thumbnailUrl === 'string'
+            ? meta.thumbnailUrl
+            : getYouTubeThumbnailUrl(meta.id),
+        watchedAt: meta.watchedAt,
+      };
+    }
+  }
+  return out;
+}
+
 function sanitizeHistory(value: unknown): WatchHistoryEntry[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -136,6 +180,13 @@ function sanitizeHistory(value: unknown): WatchHistoryEntry[] {
         typeof (entry as WatchHistoryEntry).watchedAt === 'number'
     )
     .slice(0, MAX_WATCH_HISTORY);
+}
+
+function sanitizeContentLanguage(value: unknown): ContentLanguage {
+  if (value === 'both' || value === 'hindi' || value === 'english') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.contentLanguage;
 }
 
 function sanitizeSettings(value: unknown): AppSettings {
@@ -154,6 +205,7 @@ function sanitizeSettings(value: unknown): AppSettings {
       typeof candidate.darkMode === 'boolean'
         ? candidate.darkMode
         : DEFAULT_SETTINGS.darkMode,
+    contentLanguage: sanitizeContentLanguage(candidate.contentLanguage),
   };
 }
 
@@ -187,8 +239,12 @@ function reducer(state: StudyReelsState, action: Action): StudyReelsState {
           [action.payload.id]: action.payload.reel,
         },
       };
-    case 'SET_HISTORY':
-      return { ...state, watchHistory: action.payload };
+    case 'SET_HISTORY_AND_META':
+      return {
+        ...state,
+        watchHistory: action.payload.watchHistory,
+        historyMeta: action.payload.historyMeta,
+      };
     case 'SET_SETTINGS':
       return { ...state, settings: action.payload };
     case 'SET_EXAM_FILTER':
@@ -208,6 +264,7 @@ function reducer(state: StudyReelsState, action: Action): StudyReelsState {
         bookmarks: [],
         savedReelsMeta: {},
         watchHistory: [],
+        historyMeta: {},
         settings: DEFAULT_SETTINGS,
         selectedExamFilter: DEFAULT_EXAM_FILTER,
         apiCallsToday: 0,
@@ -225,8 +282,10 @@ export interface StudyReelsContextValue {
   bookmarkedSet: ReadonlySet<string>;
   savedReelsMeta: Record<string, StudyReel>;
   watchHistory: WatchHistoryEntry[];
+  historyMeta: Record<string, HistoryMetaEntry>;
   settings: AppSettings;
   selectedExamFilter: ExamFilter;
+  selectedContentLanguage: ContentLanguage;
   apiCallsToday: number;
   hydrated: boolean;
   storageError: boolean;
@@ -234,9 +293,11 @@ export interface StudyReelsContextValue {
   ensureLiked: (videoId: string) => boolean;
   toggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
   refreshSavedMetaViaOEmbed: (videoId: string) => Promise<boolean>;
-  recordWatch: (videoId: string) => void;
+  recordWatch: (reel: StudyReel) => void;
+  removeHistoryItem: (videoId: string) => void;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   setExamFilter: (filter: ExamFilter) => void;
+  setContentLanguage: (language: ContentLanguage) => void;
   refreshApiCallsToday: () => Promise<number>;
   recordApiCallAttempt: () => Promise<number>;
   latchDailyQuotaReached: () => Promise<void>;
@@ -266,6 +327,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
         rawBookmarks,
         rawSavedMeta,
         rawHistory,
+        rawHistoryMeta,
         rawSettings,
         rawExamFilterId,
         rawCalls,
@@ -274,6 +336,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
         getJSON<unknown>(STORAGE_KEYS.bookmarks),
         getJSON<unknown>(STORAGE_KEYS.savedMeta),
         getJSON<unknown>(STORAGE_KEYS.watchHistory),
+        getJSON<unknown>(STORAGE_KEYS.historyMeta),
         getJSON<unknown>(STORAGE_KEYS.settings),
         getJSON<unknown>(STORAGE_KEYS.examFilter),
         getJSON<unknown>(getApiCallsStorageKey(dayKey)),
@@ -287,6 +350,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
           bookmarks: sanitizeStringArray(rawBookmarks),
           savedReelsMeta: sanitizeSavedMeta(rawSavedMeta),
           watchHistory: sanitizeHistory(rawHistory),
+          historyMeta: sanitizeHistoryMeta(rawHistoryMeta),
           settings: sanitizeSettings(rawSettings),
           selectedExamFilter: getExamFilterById(
             typeof rawExamFilterId === 'string' ? rawExamFilterId : undefined
@@ -402,21 +466,57 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
-  const recordWatch = useCallback((videoId: string): void => {
+  const recordWatch = useCallback((reel: StudyReel): void => {
+    const now = Date.now();
     const current = stateRef.current.watchHistory;
-    if (
-      current[0]?.id === videoId &&
-      Date.now() - current[0].watchedAt < 10_000
-    ) {
+    if (current[0]?.id === reel.id && now - current[0].watchedAt < 10_000) {
       return;
     }
-    const filtered = current.filter((entry) => entry.id !== videoId);
-    const next: WatchHistoryEntry[] = [
-      { id: videoId, watchedAt: Date.now() },
+
+    const filtered = current.filter((entry) => entry.id !== reel.id);
+    const nextHistory: WatchHistoryEntry[] = [
+      { id: reel.id, watchedAt: now },
       ...filtered,
     ].slice(0, MAX_WATCH_HISTORY);
-    dispatch({ type: 'SET_HISTORY', payload: next });
-    void setJSON(STORAGE_KEYS.watchHistory, next);
+
+    const activeIds = new Set(nextHistory.map((entry) => entry.id));
+    const nextMeta: Record<string, HistoryMetaEntry> = {};
+    for (const [id, meta] of Object.entries(stateRef.current.historyMeta)) {
+      if (activeIds.has(id)) {
+        nextMeta[id] = meta;
+      }
+    }
+    nextMeta[reel.id] = {
+      id: reel.id,
+      title: reel.title,
+      author: reel.author,
+      subject: reel.subject,
+      filterId: reel.filterId,
+      durationLabel: reel.durationLabel,
+      thumbnailUrl: reel.thumbnailUrl,
+      watchedAt: now,
+    };
+
+    dispatch({
+      type: 'SET_HISTORY_AND_META',
+      payload: { watchHistory: nextHistory, historyMeta: nextMeta },
+    });
+    void setJSON(STORAGE_KEYS.watchHistory, nextHistory);
+    void setJSON(STORAGE_KEYS.historyMeta, nextMeta);
+  }, []);
+
+  const removeHistoryItem = useCallback((videoId: string): void => {
+    const nextHistory = stateRef.current.watchHistory.filter(
+      (entry) => entry.id !== videoId
+    );
+    const nextMeta = { ...stateRef.current.historyMeta };
+    delete nextMeta[videoId];
+    dispatch({
+      type: 'SET_HISTORY_AND_META',
+      payload: { watchHistory: nextHistory, historyMeta: nextMeta },
+    });
+    void setJSON(STORAGE_KEYS.watchHistory, nextHistory);
+    void setJSON(STORAGE_KEYS.historyMeta, nextMeta);
   }, []);
 
   const updateSetting = useCallback(
@@ -433,6 +533,19 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     dispatch({ type: 'SET_EXAM_FILTER', payload: filter });
     void setJSON(STORAGE_KEYS.examFilter, filter.id);
   }, []);
+
+  const setContentLanguage = useCallback(
+    (language: ContentLanguage): void => {
+      if (stateRef.current.settings.contentLanguage === language) return;
+      const next: AppSettings = {
+        ...stateRef.current.settings,
+        contentLanguage: language,
+      };
+      dispatch({ type: 'SET_SETTINGS', payload: next });
+      void setJSON(STORAGE_KEYS.settings, next);
+    },
+    []
+  );
 
   const refreshApiCallsToday = useCallback(async (): Promise<number> => {
     const dayKey = getPacificDayKey();
@@ -470,8 +583,14 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const clearWatchHistory = useCallback(async (): Promise<void> => {
-    dispatch({ type: 'SET_HISTORY', payload: [] });
-    await remove(STORAGE_KEYS.watchHistory);
+    dispatch({
+      type: 'SET_HISTORY_AND_META',
+      payload: { watchHistory: [], historyMeta: {} },
+    });
+    await Promise.all([
+      remove(STORAGE_KEYS.watchHistory),
+      remove(STORAGE_KEYS.historyMeta),
+    ]);
   }, []);
 
   const clearAllData = useCallback(async (): Promise<void> => {
@@ -481,6 +600,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       remove(STORAGE_KEYS.bookmarks),
       remove(STORAGE_KEYS.savedMeta),
       remove(STORAGE_KEYS.watchHistory),
+      remove(STORAGE_KEYS.historyMeta),
       remove(STORAGE_KEYS.settings),
       remove(STORAGE_KEYS.examFilter),
       removeByPrefixes([
@@ -505,8 +625,10 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       bookmarkedSet,
       savedReelsMeta: state.savedReelsMeta,
       watchHistory: state.watchHistory,
+      historyMeta: state.historyMeta,
       settings: state.settings,
       selectedExamFilter: state.selectedExamFilter,
+      selectedContentLanguage: state.settings.contentLanguage,
       apiCallsToday: state.apiCallsToday,
       hydrated: state.hydrated,
       storageError: state.storageError,
@@ -515,8 +637,10 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       toggleBookmark,
       refreshSavedMetaViaOEmbed,
       recordWatch,
+      removeHistoryItem,
       updateSetting,
       setExamFilter,
+      setContentLanguage,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,
@@ -531,6 +655,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       bookmarkedSet,
       state.savedReelsMeta,
       state.watchHistory,
+      state.historyMeta,
       state.settings,
       state.selectedExamFilter,
       state.apiCallsToday,
@@ -541,8 +666,10 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       toggleBookmark,
       refreshSavedMetaViaOEmbed,
       recordWatch,
+      removeHistoryItem,
       updateSetting,
       setExamFilter,
+      setContentLanguage,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,

@@ -36,6 +36,7 @@ interface ReelFeedProps {
   initialIndex?: number;
   showBackButton?: boolean;
   overlayBottomInset?: number;
+  contextLabel?: string;
   emptyTitle?: string;
   emptyMessage?: string;
 }
@@ -107,6 +108,7 @@ export function ReelFeed({
   initialIndex = 0,
   showBackButton = false,
   overlayBottomInset = 0,
+  contextLabel,
   emptyTitle = 'No reels found for this filter',
   emptyMessage = 'Try another Class/Exam or subject.',
 }: ReelFeedProps) {
@@ -215,6 +217,7 @@ export function ReelFeed({
         mutedStart={settings.mutedStart}
         reduceMotion={reduceMotion}
         bottomInset={overlayBottomInset}
+        contextLabel={contextLabel}
         onToggleLike={toggleLike}
         onEnsureLike={ensureLiked}
         onToggleBookmark={toggleBookmark}
@@ -234,6 +237,7 @@ export function ReelFeed({
       settings.mutedStart,
       reduceMotion,
       overlayBottomInset,
+      contextLabel,
       toggleLike,
       ensureLiked,
       toggleBookmark,

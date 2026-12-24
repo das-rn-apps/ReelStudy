@@ -56,6 +56,7 @@ export function useApiFeed(
 ): UseApiFeedResult {
   const {
     hydrated,
+    selectedContentLanguage,
     recordApiCallAttempt,
     latchDailyQuotaReached,
     refreshApiCallsToday,
@@ -63,8 +64,12 @@ export function useApiFeed(
   const { isOffline } = useNetworkStatus();
 
   const subjectKey = getSubjectCacheKey(subject);
-  const feedKey = `${examFilter.id}:${subjectKey}`;
-  const storageKey = getApiFeedStorageKey(examFilter.id, subjectKey);
+  const feedKey = `${examFilter.id}:${subjectKey}:${selectedContentLanguage}`;
+  const storageKey = getApiFeedStorageKey(
+    examFilter.id,
+    subjectKey,
+    selectedContentLanguage
+  );
   const ttlMs = getCacheTtlMs(examFilter.id);
 
   const [videos, setVideos] = useState<StudyReel[]>([]);
@@ -221,9 +226,9 @@ export function useApiFeed(
       const query = buildSearchQuery(examFilter, subject);
       const result = await fetchSearchReels({
         query,
-        filterId: examFilter.id,
+        examFilter,
         subject,
-        videoCategoryId: examFilter.videoCategoryId,
+        contentLanguage: selectedContentLanguage,
         signal: controller.signal,
       });
 
@@ -275,6 +280,7 @@ export function useApiFeed(
       ttlMs,
       examFilter,
       subject,
+      selectedContentLanguage,
       cancelInFlight,
       recordApiCallAttempt,
       latchDailyQuotaReached,

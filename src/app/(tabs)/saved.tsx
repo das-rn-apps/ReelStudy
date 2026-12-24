@@ -15,12 +15,29 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/empty-state';
 import { SubjectChip } from '@/components/subject-chip';
+import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useBookmarks } from '@/hooks/use-bookmarks';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useSettings } from '@/hooks/use-settings';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
-import { getYouTubeThumbnailUrl } from '@/types/video';
+import { getYouTubeThumbnailUrl, WatchHistoryEntry } from '@/types/video';
+
+type TabMode = 'saved' | 'history';
+
+function formatRelativeTime(timestamp: number): string {
+  const diffMs = Math.max(0, Date.now() - timestamp);
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays}d ago`;
+  const diffMonths = Math.floor(diffDays / 30);
+  return `${diffMonths}mo ago`;
+}
 
 export default function SavedScreen() {
   const router = useRouter();
@@ -31,10 +48,14 @@ export default function SavedScreen() {
     toggleBookmark,
     refreshSavedMetaViaOEmbed,
   } = useBookmarks();
+  const { watchHistory, historyMeta, removeHistoryItem, clearWatchHistory } =
+    useStudyReelsContext();
   const reduceMotion = useReduceMotion();
+
+  const [mode, setMode] = useState<TabMode>('saved');
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
 
-  const handleRemove = useCallback(
+  const handleRemoveBookmark = useCallback(
     (id: string) => {
       toggleBookmark(id);
       if (!reduceMotion) {
@@ -45,6 +66,35 @@ export default function SavedScreen() {
     },
     [toggleBookmark, reduceMotion]
   );
+
+  const handleRemoveHistory = useCallback(
+    (id: string) => {
+      removeHistoryItem(id);
+      if (!reduceMotion) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+          () => undefined
+        );
+      }
+    },
+    [removeHistoryItem, reduceMotion]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    Alert.alert(
+      'Clear watch history?',
+      'This will remove your watched reels list and saved history metadata from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear history',
+          style: 'destructive',
+          onPress: () => {
+            void clearWatchHistory();
+          },
+        },
+      ]
+    );
+  }, [clearWatchHistory]);
 
   const handleRefreshInfo = useCallback(
     async (id: string) => {
@@ -61,11 +111,10 @@ export default function SavedScreen() {
     [refreshSavedMetaViaOEmbed]
   );
 
-  const renderItem = useCallback(
+  const renderSavedItem = useCallback(
     ({ item: id }: { item: string }) => {
       const reel = savedReelsMeta[id];
 
-      // Orphaned bookmark without snapshot metadata — never hide it
       if (!reel) {
         const isRefreshing = refreshingId === id;
         return (
@@ -125,7 +174,7 @@ export default function SavedScreen() {
               </Pressable>
             </View>
             <Pressable
-              onPress={() => handleRemove(id)}
+              onPress={() => handleRemoveBookmark(id)}
               accessibilityRole="button"
               accessibilityLabel={`Remove ${id} from saved`}
               style={({ pressed }) => [
@@ -186,7 +235,7 @@ export default function SavedScreen() {
             />
           </View>
           <Pressable
-            onPress={() => handleRemove(reel.id)}
+            onPress={() => handleRemoveBookmark(reel.id)}
             accessibilityRole="button"
             accessibilityLabel={`Remove ${reel.title} from saved`}
             style={({ pressed }) => [
@@ -199,7 +248,78 @@ export default function SavedScreen() {
         </Pressable>
       );
     },
-    [colors, savedReelsMeta, refreshingId, handleRefreshInfo, handleRemove, router]
+    [
+      colors,
+      savedReelsMeta,
+      refreshingId,
+      handleRefreshInfo,
+      handleRemoveBookmark,
+      router,
+    ]
+  );
+
+  const renderHistoryItem = useCallback(
+    ({ item: entry }: { item: WatchHistoryEntry }) => {
+      const meta = historyMeta[entry.id];
+      const title = meta?.title ?? entry.id;
+      const author = meta?.author;
+      const thumbnailUrl =
+        meta?.thumbnailUrl ?? getYouTubeThumbnailUrl(entry.id);
+      const timeLabel = formatRelativeTime(entry.watchedAt);
+
+      return (
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/feed',
+              params: { source: 'history', startId: entry.id },
+            })
+          }
+          accessibilityRole="button"
+          accessibilityLabel={`Open watched reel: ${title}`}
+          style={({ pressed }) => [
+            styles.row,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Image
+            source={{ uri: thumbnailUrl }}
+            style={styles.thumbnail}
+            resizeMode="cover"
+          />
+          <View style={styles.meta}>
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary }]}
+              numberOfLines={meta ? 2 : 1}
+            >
+              {title}
+            </Text>
+            <Text
+              style={[styles.rowAuthor, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              {author ? `@${author} · ${timeLabel}` : `Watched ${timeLabel}`}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => handleRemoveHistory(entry.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${title} from watch history`}
+            style={({ pressed }) => [
+              styles.removeBtn,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Ionicons name="close-circle-outline" size={22} color={colors.textMuted} />
+          </Pressable>
+        </Pressable>
+      );
+    },
+    [colors, historyMeta, handleRemoveHistory, router]
   );
 
   return (
@@ -208,26 +328,114 @@ export default function SavedScreen() {
       edges={['top']}
     >
       <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>Saved</Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
-        </Text>
+        <View style={styles.headerTopRow}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            {mode === 'saved' ? 'Saved' : 'History'}
+          </Text>
+          {mode === 'history' && watchHistory.length > 0 ? (
+            <Pressable
+              onPress={handleClearHistory}
+              accessibilityRole="button"
+              accessibilityLabel="Clear watch history"
+              style={({ pressed }) => [
+                styles.clearBtn,
+                { borderColor: colors.border, opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={14} color={colors.danger} />
+              <Text style={[styles.clearBtnText, { color: colors.danger }]}>
+                Clear history
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View
+          style={[
+            styles.segmented,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Pressable
+            onPress={() => setMode('saved')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'saved' }}
+            accessibilityLabel={`Saved tab, ${bookmarks.length} bookmarks`}
+            style={[
+              styles.segment,
+              mode === 'saved' && { backgroundColor: colors.accent },
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                {
+                  color:
+                    mode === 'saved' ? '#FFFFFF' : colors.textSecondary,
+                },
+              ]}
+            >
+              Saved ({bookmarks.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setMode('history')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'history' }}
+            accessibilityLabel={`History tab, ${watchHistory.length} watched`}
+            style={[
+              styles.segment,
+              mode === 'history' && { backgroundColor: colors.accent },
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                {
+                  color:
+                    mode === 'history' ? '#FFFFFF' : colors.textSecondary,
+                },
+              ]}
+            >
+              History ({watchHistory.length})
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
-      {bookmarks.length === 0 ? (
+      {mode === 'saved' ? (
+        bookmarks.length === 0 ? (
+          <EmptyState
+            icon="bookmark-outline"
+            title="No saved reels yet"
+            message="Tap the bookmark icon on any reel to keep it handy for quick revision."
+            colors={colors}
+            ctaLabel="Browse reels"
+            onPressCta={() => router.navigate('/')}
+          />
+        ) : (
+          <FlatList
+            data={bookmarks}
+            keyExtractor={(id) => id}
+            renderItem={renderSavedItem}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+          />
+        )
+      ) : watchHistory.length === 0 ? (
         <EmptyState
-          icon="bookmark-outline"
-          title="No saved reels yet"
-          message="Tap the bookmark icon on any reel to keep it handy for quick revision."
+          icon="time-outline"
+          title="No watch history yet"
+          message="Reels appear here once they start playing."
           colors={colors}
           ctaLabel="Browse reels"
           onPressCta={() => router.navigate('/')}
         />
       ) : (
         <FlatList
-          data={bookmarks}
-          keyExtractor={(id) => id}
-          renderItem={renderItem}
+          data={watchHistory}
+          keyExtractor={(entry) => entry.id}
+          renderItem={renderHistoryItem}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
         />
@@ -244,13 +452,47 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: spacing.md,
-    gap: spacing.xs,
+    gap: spacing.md,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   title: {
     ...typography.screenTitle,
   },
-  subtitle: {
-    ...typography.body,
+  clearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: HAIRLINE_WIDTH,
+  },
+  clearBtnText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: radii.pill,
+    borderWidth: HAIRLINE_WIDTH,
+    padding: 3,
+    gap: 3,
+  },
+  segment: {
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET - 4,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentText: {
+    ...typography.caption,
+    fontWeight: '700',
   },
   listContent: {
     paddingHorizontal: spacing.lg,
