@@ -6,7 +6,6 @@ import {
   LayoutChangeEvent,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,35 +13,27 @@ import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/empty-state';
-import { ExamFilterBar } from '@/components/exam-filter-bar';
 import { LoadingSkeleton } from '@/components/loading-skeleton';
 import { OfflineBanner } from '@/components/offline-banner';
 import { QuotaBanner } from '@/components/quota-banner';
 import { ReelItem } from '@/components/reel-item';
 import { useStudyReelsContext } from '@/context/study-reels-context';
-import { DEFAULT_EXAM_FILTER } from '@/data/filters';
 import { useActiveReel } from '@/hooks/use-active-reel';
 import { useNetworkStatus } from '@/hooks/use-network-status';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useSettings } from '@/hooks/use-settings';
 import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
-import { typography } from '@/theme/typography';
-import { ApiFeedError, ExamFilter, StudyReel } from '@/types/video';
+import { ApiFeedError, StudyReel } from '@/types/video';
 
 interface ReelFeedProps {
   videos: StudyReel[];
   loading?: boolean;
   error?: ApiFeedError | null;
   fromCache?: boolean;
-  cacheAgeMs?: number | null;
   quotaReached?: boolean;
   feedKey?: string;
   onRetry?: () => void;
-  showExamFilterBar?: boolean;
-  selectedExamFilter?: ExamFilter;
-  onSelectExamFilter?: (filter: ExamFilter) => void;
   initialIndex?: number;
-  headerTitle?: string;
   showBackButton?: boolean;
   overlayBottomInset?: number;
   emptyTitle?: string;
@@ -110,15 +101,10 @@ export function ReelFeed({
   loading = false,
   error = null,
   fromCache = false,
-  cacheAgeMs = null,
   quotaReached = false,
   feedKey = 'default',
   onRetry,
-  showExamFilterBar = false,
-  selectedExamFilter,
-  onSelectExamFilter,
   initialIndex = 0,
-  headerTitle,
   showBackButton = false,
   overlayBottomInset = 0,
   emptyTitle = 'No reels found for this filter',
@@ -195,17 +181,6 @@ export function ReelFeed({
     }
   }, []);
 
-  const handleSelectFilter = useCallback(
-    (filter: ExamFilter) => {
-      if (!onSelectExamFilter) return;
-      if (selectedExamFilter && filter.id === selectedExamFilter.id) return;
-      setActive(0);
-      listRef.current?.scrollToOffset({ offset: 0, animated: false });
-      onSelectExamFilter(filter);
-    },
-    [onSelectExamFilter, selectedExamFilter, setActive]
-  );
-
   const handleVideoEnded = useCallback(
     (endedIndex: number) => {
       if (!settings.autoplayNext) return;
@@ -267,55 +242,32 @@ export function ReelFeed({
     ]
   );
 
-  const filterBarTop = insets.top + spacing.xs;
   const headerTop = insets.top + spacing.sm;
-  const bannerBaseTop = showExamFilterBar
-    ? filterBarTop + MIN_TOUCH_TARGET + (fromCache ? 28 : 8)
-    : showBackButton || headerTitle
-      ? headerTop + MIN_TOUCH_TARGET + spacing.sm
-      : insets.top + spacing.sm;
-
+  const bannerBaseTop = showBackButton
+    ? headerTop + MIN_TOUCH_TARGET + spacing.sm
+    : insets.top + spacing.sm;
   const quotaBannerTop = bannerBaseTop;
   const offlineBannerTop = quotaReached ? quotaBannerTop + 38 : bannerBaseTop;
 
   const overlays = (
     <>
-      {showBackButton || headerTitle ? (
+      {showBackButton ? (
         <View
           style={[styles.headerOverlay, { top: headerTop }]}
           pointerEvents="box-none"
         >
-          {showBackButton ? (
-            <Pressable
-              onPress={() => router.back()}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              style={({ pressed }) => [
-                styles.backButton,
-                { opacity: pressed ? 0.72 : 1 },
-              ]}
-            >
-              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-            </Pressable>
-          ) : null}
-          {headerTitle ? (
-            <View style={styles.titlePill} pointerEvents="none">
-              <Text style={styles.titlePillText} numberOfLines={1}>
-                {headerTitle}
-              </Text>
-            </View>
-          ) : null}
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={({ pressed }) => [
+              styles.backButton,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
+          </Pressable>
         </View>
-      ) : null}
-
-      {showExamFilterBar && selectedExamFilter && onSelectExamFilter ? (
-        <ExamFilterBar
-          selectedFilter={selectedExamFilter}
-          onSelectFilter={handleSelectFilter}
-          fromCache={fromCache && videos.length > 0}
-          cacheAgeMs={cacheAgeMs}
-          topOffset={filterBarTop}
-        />
       ) : null}
 
       {quotaReached ? <QuotaBanner topOffset={quotaBannerTop} /> : null}
@@ -337,33 +289,16 @@ export function ReelFeed({
     const isFreshZeroResults = !error && !loading && !fromCache;
 
     if (isFreshZeroResults) {
-      const canResetToAll =
-        Boolean(showExamFilterBar && onSelectExamFilter) &&
-        selectedExamFilter?.id !== DEFAULT_EXAM_FILTER.id;
-      const isSecondaryFeed = !showExamFilterBar;
-
       return (
         <View style={styles.container} onLayout={handleLayout}>
           <EmptyState
             icon="search-outline"
-            title={emptyTitle ?? 'No reels found for this filter'}
-            message={emptyMessage ?? 'Try another Class/Exam or subject.'}
+            title={emptyTitle}
+            message={emptyMessage}
             colors={colors}
-            ctaLabel={
-              isSecondaryFeed
-                ? 'Back to Feed'
-                : canResetToAll
-                  ? 'Show All reels'
-                  : onRetry
-                    ? 'Try again'
-                    : undefined
-            }
-            onPressCta={
-              isSecondaryFeed
-                ? () => router.navigate('/')
-                : canResetToAll
-                  ? () => handleSelectFilter(DEFAULT_EXAM_FILTER)
-                  : onRetry
+            ctaLabel={showBackButton ? 'Back to Feed' : 'Change Filter'}
+            onPressCta={() =>
+              router.navigate(showBackButton ? '/' : '/subjects')
             }
           />
           {overlays}
@@ -449,7 +384,6 @@ const styles = StyleSheet.create({
     right: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
     zIndex: 25,
   },
   backButton: {
@@ -461,19 +395,5 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  titlePill: {
-    backgroundColor: 'rgba(10, 10, 10, 0.6)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.md + 2,
-    paddingVertical: spacing.sm,
-    maxWidth: '75%',
-  },
-  titlePillText: {
-    ...typography.reelAuthor,
-    color: '#FFFFFF',
-    fontWeight: '600',
   },
 });

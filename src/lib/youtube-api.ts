@@ -42,11 +42,104 @@ const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 };
 
+export const STUDY_CONTENT_BLACKLIST: readonly string[] = [
+  'motivation',
+  'motivational',
+  'vlog',
+  'vlogs',
+  'blog',
+  'lifestyle',
+  'day in my life',
+  'my day',
+  'daily routine',
+  'morning routine',
+  'night routine',
+  'grwm',
+  'get ready',
+  'prank',
+  'challenge',
+  'reaction',
+  'unboxing',
+  'story time',
+  'travel',
+  'food',
+  'fashion',
+  'makeup',
+  'beauty',
+  'comedy',
+  'funny',
+  'status',
+  'attitude',
+  'love',
+  'relationship',
+  'family',
+  'wedding',
+  'festival',
+  'celebration',
+  'holiday',
+  'vacation',
+  'trip',
+  'shopping',
+  'haul',
+  'diary',
+  'daily vlog',
+  'hack',
+  'hacks',
+  'study hack',
+  'study hacks',
+  'tips',
+  'tricks',
+  'study tips',
+  'smart study',
+  'timetable',
+  'planner',
+  'aesthetic',
+  'study with me',
+  'notes',
+  'stationery',
+  'desk setup',
+  'productivity',
+  'how to study',
+  'shortcut',
+  'shortcuts',
+  'shorts',
+  '#shorts',
+  '#study',
+  '#motivation',
+  'exam motivation',
+  'board exam motivation',
+  'groupexa',
+  'gronexa',
+] as const;
+
 export function decodeHtmlEntities(input: string): string {
   return input.replace(
     /&(?:amp|lt|gt|quot|#39|apos|nbsp);/g,
     (entity) => HTML_ENTITIES[entity] ?? entity
   );
+}
+
+/**
+ * Rejects non-academic content (vlogs, motivation, hacks, tips, shorts, etc.)
+ * and entries missing title or channelTitle before caching.
+ */
+export function isStudyContent(
+  reel: Pick<StudyReel, 'title' | 'author'>
+): boolean {
+  const title = reel.title.trim().toLowerCase();
+  const channelTitle = reel.author.trim().toLowerCase();
+
+  if (!title || !channelTitle) {
+    return false;
+  }
+
+  for (const term of STUDY_CONTENT_BLACKLIST) {
+    if (title.includes(term) || channelTitle.includes(term)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function getYouTubeApiKey(): string | null {
@@ -140,7 +233,7 @@ function classifyHttpError(
 
 /**
  * Calls YouTube Data API v3 search.list ONLY (no videos.list, no channels.list,
- * no pagination). Returns deterministic hqdefault.jpg thumbnails.
+ * no pagination). Filters out non-study results via isStudyContent before returning.
  */
 export async function fetchSearchReels({
   query,
@@ -239,17 +332,23 @@ export async function fetchSearchReels({
     }
     seen.add(videoId);
 
-    const rawTitle = item.snippet?.title ?? 'Untitled study reel';
-    const rawAuthor = item.snippet?.channelTitle ?? 'YouTube';
+    const title = decodeHtmlEntities(item.snippet?.title ?? '').trim();
+    const author = decodeHtmlEntities(item.snippet?.channelTitle ?? '').trim();
 
-    items.push({
+    const reel: StudyReel = {
       id: videoId,
-      title: decodeHtmlEntities(rawTitle),
-      author: decodeHtmlEntities(rawAuthor),
+      title,
+      author,
       subject: subject ?? 'General',
       filterId,
       thumbnailUrl: getYouTubeThumbnailUrl(videoId),
-    });
+    };
+
+    if (!isStudyContent(reel)) {
+      continue;
+    }
+
+    items.push(reel);
   }
 
   return { ok: true, items };

@@ -7,7 +7,7 @@ import { useApiFeed } from '@/hooks/use-api-feed';
 
 export default function FeedScreen() {
   const [focused, setFocused] = useState(true);
-  const { selectedExamFilter, setExamFilter } = useStudyReelsContext();
+  const { selectedExamFilter } = useStudyReelsContext();
   const feed = useApiFeed(selectedExamFilter);
 
   useFocusEffect(
@@ -25,13 +25,9 @@ export default function FeedScreen() {
         loading={feed.loading}
         error={feed.error}
         fromCache={feed.fromCache}
-        cacheAgeMs={feed.cacheAgeMs}
         quotaReached={feed.quotaReached}
         feedKey={feed.feedKey}
         onRetry={feed.retry}
-        showExamFilterBar
-        selectedExamFilter={selectedExamFilter}
-        onSelectExamFilter={setExamFilter}
       />
     </>
   );

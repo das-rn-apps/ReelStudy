@@ -86,17 +86,22 @@ In **Google Cloud Console → APIs & Services → Credentials → your API key**
 - **Quota day is Pacific Time, matching Google's reset.** (`America/Los_Angeles` via `getPacificDayKey()` in `src/lib/youtube-config.ts`).
 - **Cache-first `missing_key` behavior**: Cache is always read before checking `EXPO_PUBLIC_YOUTUBE_API_KEY`. Valid or stale cached reels continue rendering without showing the key error UI; the `YouTube API key not configured` EmptyState appears only when no cache exists and no key is set.
 - **Zero-results state**: A fresh successful `search.list` response returning `0` items (`loading === false`, `error === null`, `fromCache === false`) shows `"No reels found for this filter"` / `"Try another Class/Exam or subject."` with a reset/back action. Offline cache misses keep `"Connect to internet to load reels"` + Retry.
-- **Per-filter cache TTL** (`studyreels:apifeed:v1:{filterKey}:{subjectKey}`):
+- **Per-filter cache TTL** (`studyreels:apifeed:v3:{filterKey}:{subjectKey}`):
   - `all` filter: **12 hours**
   - All class / entrance-exam filters: **6 hours**
   - Stale-while-revalidate: cached items render immediately while refreshing silently in the background; if a refresh fails, cached items stay visible.
+  - Bumped to `v3` to purge old non-academic cached results; `bookmarks`, `likes`, `savedMeta`, `watchHistory`, and `examFilter` keys remain unchanged.
+- **Strict study-only filtering**:
+  - All 10 filters in `src/data/filters.ts` use academic `lecture`/`tutorial`/`explained` queries (never `"study shorts"`) with `videoCategoryId: "27"` on every filter including `"all"`.
+  - `buildSearchQuery()` appends the priority negative keyword suffix (trimmed cleanly at token boundaries to `<= 200` chars).
+  - `isStudyContent()` in `src/lib/youtube-api.ts` rejects entries missing `title`/`channelTitle` or matching `STUDY_CONTENT_BLACKLIST` before caching.
 - **HTTP error handling** (`src/lib/youtube-api.ts`):
   - `429` (rate limit): transient; does **not** latch `quotaReached`; Retry allowed.
   - `403` with reason `quotaExceeded` / `dailyLimitExceeded`: latches `quotaReached` for the current PT day key.
   - `400/403` with reason `keyInvalid` or `403` with `accessNotConfigured`: shows API key setup/invalid empty state; does **not** latch.
   - Generic `403` (e.g., IP/OEM/referrer block): shows HTTP 403 error state; does **not** latch.
 - **Deterministic thumbnails**: Always uses `https://img.youtube.com/vi/{videoId}/hqdefault.jpg` (zero extra API calls).
-- **Debug row & cache control**: Settings shows `API calls today: X / 90 (resets midnight PT)` and a **Clear API cache** button (clears `studyreels:apifeed:v1:*` and `studyreels:apiCalls:v1:*` locally; does **not** reset Google's server-side quota).
+- **Debug row & cache control**: Settings shows `API calls today: X / 90 (resets midnight PT)` and a **Clear API cache** button (clears `studyreels:apifeed:v3:*`, `studyreels:apiCalls:v1:*`, and `studyreels:apiQuotaLatched:v1:*` locally; does **not** reset Google's server-side quota).
 
 ### How to Change Filters or Region
 - Edit `EXAM_FILTERS` in [`src/data/filters.ts`](./src/data/filters.ts) to add, rename, or adjust queries and `videoCategoryId`. If `videoCategoryId: "27"` filters out too many results for a specific exam during real-device testing, remove it for that filter entry and note why here.
@@ -108,10 +113,10 @@ In **Google Cloud Console → APIs & Services → Credentials → your API key**
 
 - **Vertical feed paging**: Uses `@shopify/flash-list` `2.3.3` (`pagingEnabled`, `snapToInterval`, `decelerationRate="fast"`, `disableIntervalMomentum`, `drawDistance={viewportHeight * 3}`, `getItemType={() => "video"}`). FlashList v2 removes `estimatedItemSize` and uses synchronous New Architecture layout measurement instead of `overrideItemLayout` for item sizing.
   - **Device check required**: Verify single-swipe snapping on a physical Android device after the SDK 58 bump. If FlashList v2 paging overshoots or settles mid-item on hardware, switch `src/components/reel-feed.tsx` to `FlatList` (`pagingEnabled`, `getItemLayout`, `windowSize={3}`, `removeClippedSubviews`) and document the exception here.
-- **YouTube player on RN 0.88**: Currently uses `react-native-youtube-iframe` (`2.4.1`). No `StyleSheet.absoluteFillObject` was found inside its built `lib/`, but RN 0.88 playback commands must be verified on a physical device; if playback breaks on hardware, switch to `react-native-youtube-bridge` v2.x (pre-approved fallback; do not patch `react-native-youtube-iframe` manually) and document the switch here.
+- **YouTube player (switched to `react-native-youtube-bridge` v2.2.5)**: Replaced `react-native-youtube-iframe@2.4.1` because its remote `iframe_v2.html` locked the player to a 16:9 `padding-bottom: 56.25%` box and expected raw string `postMessage` commands instead of JSON. `react-native-youtube-bridge` uses inline HTML with `#player { width: 100%; height: 100vh }`, native `autoplay`/`playsinline`/`controls`/`rel`/`muted` params, direct `player.*` controller calls, `autoplayBlocked` event handling, and `baseUrl`/`origin` set to `https://com.studyreels.app`. Error cards render only on real player/embed/HTTP/network errors (no 3.5s idle→error timeout).
 - **AsyncStorage**: Pinned at `2.2.0` (`2.x` safe default on SDK 58; do not bump to `3.x`).
 - **Expo Router 58**: Root layout (`src/app/_layout.tsx`) exports `unstable_settings = { anchor: '(tabs)' }` so deep links into `/feed` keep `(tabs)` as the anchor back destination.
-- **Global exam filter**: `selectedExamFilter` is persisted in `studyreels:examFilter:v1` and shown as a horizontal scrollable chip bar (`src/components/exam-filter-bar.tsx`) at the top of the Feed screen (never inside Settings). Switching chips aborts any in-flight fetch (`AbortController`), pauses/unmounts the active player, clears the feed, resets scroll to index 0, and loads the new filter's cache/API results.
+- **Clean Feed & filter placement**: Feed (`src/app/(tabs)/index.tsx`) displays pure full-screen vertical reels with no top filter bar and no top `"Cached"` badge. The secondary `/feed` route shows only a clean top-left back button. All Class/Exam filters live in the second tab (`src/app/(tabs)/subjects.tsx` via `ExamFilterBar`); selecting one persists `selectedExamFilter` and navigates back to Feed.
 - **Per-filter status (not global)**: `fromCache`, `cacheAgeMs`, and `quotaReached` are returned per call by `src/hooks/use-api-feed.ts` rather than stored as single global values in context.
 - **Saved reels durability**: `studyreels:bookmarks:v1` stays a `string[]` of video IDs, while `studyreels:savedMeta:v1` stores a metadata snapshot written at bookmark time so saved reels still render after filter changes or API cache clears. Orphaned IDs lacking metadata stay visible with their raw ID, a **Remove** button, and a **Refresh info** button backed by zero-key YouTube oEmbed (no API quota cost).
 - **Offline banner**: Implemented using `@react-native-community/netinfo` (`12.0.1` in `package.json`, not `expo-network`) via `src/hooks/use-network-status.ts`.
@@ -128,7 +133,8 @@ In **Google Cloud Console → APIs & Services → Credentials → your API key**
 - `search.list` (`part=snippet`) does not return exact video duration labels; `durationLabel` is omitted on API-fetched reels.
 - No user accounts or cross-device sync (all state stays on device).
 - Client-side API key is extractable from the app bundle (mitigate with Google Cloud restrictions; serverless proxy is the future upgrade path).
-- `videoEmbeddable=true` reduces embed failures but does not guarantee every returned video plays in WebView; blocked/unavailable videos show thumbnail + **Tap to retry** + **Open on YouTube**.
+- `videoEmbeddable=true` reduces embed failures but does not guarantee every returned video plays in WebView; blocked/unavailable videos show thumbnail + **Tap to retry** + **Open on YouTube**. Slow-loading embeds stay on the thumbnail/skeleton instead of timing out prematurely.
+- `STUDY_CONTENT_BLACKLIST` uses substring matching per spec (terms like `notes` or `tips` may also exclude some legitimate lecture titles); tune the single array in `src/lib/youtube-api.ts` if needed.
 - The **More** menu provides `Copy link` only (no Report action and no backend).
 - A system-level floating button from Android Accessibility settings can overlap the filter bar; this is outside the app's control.
 

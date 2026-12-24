@@ -38,6 +38,17 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "642f1b2a-51c3-4ed5-bb7b-a094633605cc"
+      }
+    },
+    "owner": "das-rn-apps"
   }
 }
