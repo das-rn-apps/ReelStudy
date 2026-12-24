@@ -48,6 +48,7 @@ interface ReelItemProps {
   mutedStart: boolean;
   reduceMotion: boolean;
   bottomInset: number;
+  contextLabel?: string;
   onToggleLike: (videoId: string) => boolean;
   onEnsureLike: (videoId: string) => boolean;
   onToggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
@@ -347,6 +348,7 @@ export const ReelItem = React.memo(function ReelItem({
   mutedStart,
   reduceMotion,
   bottomInset,
+  contextLabel,
   onToggleLike,
   onEnsureLike,
   onToggleBookmark,
@@ -727,7 +729,7 @@ export const ReelItem = React.memo(function ReelItem({
         videoId={reel.id}
         title={meta.title}
         author={meta.author}
-        subject={reel.subject}
+        subject={contextLabel ?? (reel.subject || 'GENERAL')}
         durationLabel={reel.durationLabel}
         isLiked={isLiked}
         isBookmarked={isBookmarked}

@@ -8,8 +8,8 @@ Rules for every coding session in this repository so the project does not drift.
 - **No paid services or credit-card-required tools.** Everything runs on free tiers.
 - **YouTube playback only via the official IFrame embed** (`react-native-youtube-bridge` v2.x). Never extract direct video stream URLs.
 - **Feed metadata uses YouTube Data API v3 `search.list` ONLY** — do **not** call `videos.list`, `channels.list`, or any other YouTube Data API v3 endpoint, and do **not** implement infinite scroll / pagination (`maxResults=50`, one page per filter; omit `videoDuration` so short and medium lectures both appear).
-- **Strict study queries only**: all `EXAM_FILTERS` queries in `src/data/filters.ts` must use academic terms (`lecture`/`tutorial`/`explained`), never `"study shorts"`. Set `videoCategoryId: "27"` on every filter including `"all"`.
-- **Negative keyword suffix and client-side blacklist are mandatory**: keep `NEGATIVE_QUERY_TERMS` in `src/lib/youtube-query.ts` and `isStudyContent()` in `src/lib/youtube-api.ts` applied before caching.
+- **Strict study queries only**: all `EXAM_FILTERS` queries in `src/data/filters.ts` must be **subject-neutral** (never list multiple subjects in class filters) and set `videoCategoryId: "27"` on every filter including `"all"`. Subject terms and generic academic tails (`lecture`/`tutorial`/`explained`) are composed in `src/lib/youtube-query.ts`.
+- **Negative keyword suffix, language script filter, and client-side matching are mandatory**: keep `NEGATIVE_QUERY_TERMS` in `src/lib/youtube-query.ts` and `isReelAllowed()` / `isLanguageAllowed()` / `matchesExamFilter()` / `matchesSubject()` / `isStudyContent()` in `src/lib/content-filter.ts` (re-exported from `src/lib/youtube-api.ts`) applied before caching.
 - **Never hardcode a YouTube API key in any `.ts`, `.tsx`, or `.json` file.** Read it strictly from `process.env.EXPO_PUBLIC_YOUTUBE_API_KEY` (keep `.env` gitignored; commit `.env.example` only).
 - **Use deterministic thumbnails** (`https://img.youtube.com/vi/{videoId}/hqdefault.jpg`) so no extra API calls are needed.
 - Zero-key oEmbed (`https://www.youtube.com/oembed?url=...&format=json`) is allowed only for optional cached metadata enrichment and refreshing orphaned saved-bookmark metadata.
@@ -29,7 +29,7 @@ Rules for every coding session in this repository so the project does not drift.
 - Default `search.list` quota is **100 calls/day** (each call costs 1 from that bucket). Treat 100 as the absolute ceiling.
 - Track global daily call count in `studyreels:apiCalls:v1:{YYYY-MM-DD}` using **Pacific Time (`America/Los_Angeles`)**, matching Google's midnight PT quota reset.
 - Before any fetch, if count `>= 90`, skip the network call, use cache only, and show `QuotaBanner`.
-- Cache per filter + subject under `studyreels:apifeed:v4:{filterKey}:{subjectKey}` with TTL **6 hours** for class/exam filters and **12 hours** for `"all"`.
+- Cache per filter + subject + language under `studyreels:apifeed:v5:{filterKey}:{subjectKey}:{contentLanguage}` with TTL **6 hours** for class/exam filters and **12 hours** for `"all"`.
 - Use stale-while-revalidate: render stale cache immediately and refresh silently in the background; keep cache on fetch error.
 - Distinguish HTTP errors: `429` is transient (do NOT latch `quotaReached`), `403 quotaExceeded` latches for the current PT day, `400/403 keyInvalid` or `403 accessNotConfigured` shows key error state (do NOT latch), and generic `403` does NOT latch.
 - Detect `missing_key` before any fetch and show the dedicated API key setup EmptyState.

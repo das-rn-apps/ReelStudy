@@ -32,12 +32,12 @@ export default function SubjectsScreen() {
   const { colors } = useSettings();
   const { selectedExamFilter, setExamFilter } = useStudyReelsContext();
 
+  // Two-step UX: selecting a Class/Exam updates state only (NO auto-navigation)
   const handleSelectExamFilter = useCallback(
     (filter: ExamFilter) => {
       setExamFilter(filter);
-      router.navigate('/');
     },
-    [setExamFilter, router]
+    [setExamFilter]
   );
 
   return (
@@ -53,28 +53,27 @@ export default function SubjectsScreen() {
           <Text style={[styles.title, { color: colors.textPrimary }]}>
             Filters &amp; Subjects
           </Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Active filter: {selectedExamFilter.label}
-          </Text>
+          <View
+            style={[
+              styles.summaryPill,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: colors.accent,
+              },
+            ]}
+          >
+            <Ionicons name="funnel-outline" size={14} color={colors.accent} />
+            <Text style={[styles.summaryText, { color: colors.accent }]}>
+              {selectedExamFilter.label} • All subjects
+            </Text>
+          </View>
         </View>
 
-        <Pressable
-          onPress={() =>
-            router.push({ pathname: '/feed', params: { shuffle: '1' } })
-          }
-          accessibilityRole="button"
-          accessibilityLabel={`Shuffle reels for ${selectedExamFilter.label}`}
-          style={({ pressed }) => [
-            styles.shuffleButton,
-            { backgroundColor: colors.accent, opacity: pressed ? 0.84 : 1 },
-          ]}
-        >
-          <Ionicons name="shuffle-outline" size={20} color="#FFFFFF" />
-          <Text style={styles.shuffleButtonText}>Shuffle Reels</Text>
-        </Pressable>
-
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Class / Exam
+          1. Choose Class / Exam
+        </Text>
+        <Text style={[styles.helperText, { color: colors.textSecondary }]}>
+          Selected class/exam is applied when you open a subject.
         </Text>
         <View style={styles.filterSection}>
           <ExamFilterBar
@@ -85,14 +84,47 @@ export default function SubjectsScreen() {
         </View>
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Subjects
+          2. Choose Subject
         </Text>
+
+        <Pressable
+          onPress={() => router.push('/feed')}
+          accessibilityRole="button"
+          accessibilityLabel={`Open All Subjects reels for ${selectedExamFilter.label}`}
+          style={({ pressed }) => [
+            styles.allSubjectsCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.accent,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.iconCircle,
+              { backgroundColor: colors.accentSoft },
+            ]}
+          >
+            <Ionicons name="apps-outline" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.allSubjectsMeta}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary, marginTop: 0 }]}>
+              All Subjects
+            </Text>
+            <Text style={[styles.cardHint, { color: colors.textSecondary }]}>
+              {selectedExamFilter.label}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.accent} />
+        </Pressable>
+
         <View style={styles.grid}>
           {SUBJECTS.map((subject) => (
             <Pressable
               key={subject}
               onPress={() =>
-                router.push({ pathname: '/feed', params: { subject } })
+                router.push(`/feed?subject=${encodeURIComponent(subject)}`)
               }
               accessibilityRole="button"
               accessibilityLabel={`${subject} reels for ${selectedExamFilter.label}`}
@@ -129,6 +161,21 @@ export default function SubjectsScreen() {
             </Pressable>
           ))}
         </View>
+
+        <Pressable
+          onPress={() =>
+            router.push({ pathname: '/feed', params: { shuffle: '1' } })
+          }
+          accessibilityRole="button"
+          accessibilityLabel={`Shuffle reels for ${selectedExamFilter.label}`}
+          style={({ pressed }) => [
+            styles.shuffleButton,
+            { backgroundColor: colors.accent, opacity: pressed ? 0.84 : 1 },
+          ]}
+        >
+          <Ionicons name="shuffle-outline" size={20} color="#FFFFFF" />
+          <Text style={styles.shuffleButtonText}>Shuffle Reels</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -144,36 +191,52 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxxl,
   },
   header: {
-    gap: spacing.xs,
-    marginBottom: spacing.md,
-  },
-  shuffleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: MIN_TOUCH_TARGET + 4,
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.xl,
     marginBottom: spacing.lg,
-  },
-  shuffleButtonText: {
-    ...typography.rowTitle,
-    color: '#FFFFFF',
   },
   title: {
     ...typography.screenTitle,
   },
-  subtitle: {
-    ...typography.body,
+  summaryPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    borderWidth: HAIRLINE_WIDTH,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+  },
+  summaryText: {
+    ...typography.caption,
+    fontWeight: '700',
   },
   sectionLabel: {
     ...typography.sectionTitle,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
     marginTop: spacing.sm,
+  },
+  helperText: {
+    ...typography.caption,
+    marginBottom: spacing.sm,
   },
   filterSection: {
     marginBottom: spacing.xl,
+  },
+  allSubjectsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderRadius: radii.lg,
+    borderWidth: HAIRLINE_WIDTH,
+    padding: spacing.md + 2,
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+    minHeight: MIN_TOUCH_TARGET + 16,
+  },
+  allSubjectsMeta: {
+    flex: 1,
+    gap: 2,
   },
   grid: {
     flexDirection: 'row',
@@ -201,5 +264,19 @@ const styles = StyleSheet.create({
   },
   cardHint: {
     ...typography.caption,
+  },
+  shuffleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH_TARGET + 4,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.xl,
+    marginTop: spacing.xl,
+  },
+  shuffleButtonText: {
+    ...typography.rowTitle,
+    color: '#FFFFFF',
   },
 });

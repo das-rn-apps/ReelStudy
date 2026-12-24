@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { EXAM_FILTERS } from '@/data/filters';
 import { ThemeColors } from '@/theme/colors';
 import { HAIRLINE_WIDTH, MIN_TOUCH_TARGET, radii, spacing } from '@/theme/spacing';
@@ -37,6 +38,9 @@ export function ExamFilterBar({
               },
             ]}
           >
+            {isSelected ? (
+              <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+            ) : null}
             <Text
               style={[
                 styles.chipText,
@@ -59,6 +63,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   chip: {
+    flexDirection: 'row',
+    gap: spacing.xs,
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.md + 4,
     borderRadius: radii.pill,

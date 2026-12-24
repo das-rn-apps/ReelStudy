@@ -1,14 +1,22 @@
 import {
-  YOUTUBE_SEARCH_LANGUAGE,
+  isReelAllowed,
+  isStudyContent,
+  STUDY_CONTENT_BLACKLIST,
+} from '@/lib/content-filter';
+import {
   YOUTUBE_SEARCH_MAX_RESULTS,
   YOUTUBE_SEARCH_REGION_CODE,
 } from '@/lib/youtube-config';
 import {
   ApiFeedError,
+  ContentLanguage,
+  ExamFilter,
   getYouTubeThumbnailUrl,
   StudyReel,
   Subject,
 } from '@/types/video';
+
+export { isStudyContent, STUDY_CONTENT_BLACKLIST };
 
 interface YouTubeSearchErrorPayload {
   error?: {
@@ -25,6 +33,7 @@ interface YouTubeSearchItem {
   snippet?: {
     title?: string;
     channelTitle?: string;
+    description?: string;
   };
 }
 
@@ -42,81 +51,11 @@ const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 };
 
-export const STUDY_CONTENT_BLACKLIST: readonly string[] = [
-  'motivation',
-  'motivational',
-  'vlog',
-  'vlogs',
-  'blog',
-  'lifestyle',
-  'day in my life',
-  'my day',
-  'daily routine',
-  'morning routine',
-  'night routine',
-  'grwm',
-  'get ready',
-  'prank',
-  'challenge',
-  'reaction',
-  'unboxing',
-  'story time',
-  'travel',
-  'fashion',
-  'makeup',
-  'beauty',
-  'comedy',
-  'funny',
-  'status',
-  'attitude',
-  'love',
-  'relationship',
-  'family',
-  'wedding',
-  'festival',
-  'celebration',
-  'holiday',
-  'vacation',
-  'trip',
-  'shopping',
-  'haul',
-  'diary',
-  'daily vlog',
-  'exam motivation',
-  'board exam motivation',
-  'study motivation',
-  'groupexa',
-  'gronexa',
-] as const;
-
 export function decodeHtmlEntities(input: string): string {
   return input.replace(
     /&(?:amp|lt|gt|quot|#39|apos|nbsp);/g,
     (entity) => HTML_ENTITIES[entity] ?? entity
   );
-}
-
-/**
- * Rejects non-academic content (vlogs, motivation, hacks, tips, shorts, etc.)
- * and entries missing title or channelTitle before caching.
- */
-export function isStudyContent(
-  reel: Pick<StudyReel, 'title' | 'author'>
-): boolean {
-  const title = reel.title.trim().toLowerCase();
-  const channelTitle = reel.author.trim().toLowerCase();
-
-  if (!title || !channelTitle) {
-    return false;
-  }
-
-  for (const term of STUDY_CONTENT_BLACKLIST) {
-    if (title.includes(term) || channelTitle.includes(term)) {
-      return false;
-    }
-  }
-
-  return true;
 }
 
 export function getYouTubeApiKey(): string | null {
@@ -126,9 +65,9 @@ export function getYouTubeApiKey(): string | null {
 
 export interface FetchSearchReelsOptions {
   query: string;
-  filterId: string;
+  examFilter: ExamFilter;
   subject?: Subject;
-  videoCategoryId?: string;
+  contentLanguage: ContentLanguage;
   signal?: AbortSignal;
 }
 
@@ -210,13 +149,13 @@ function classifyHttpError(
 
 /**
  * Calls YouTube Data API v3 search.list ONLY (no videos.list, no channels.list,
- * no pagination). Filters out non-study results via isStudyContent before returning.
+ * no pagination). Filters results via isReelAllowed before returning/caching.
  */
 export async function fetchSearchReels({
   query,
-  filterId,
+  examFilter,
   subject,
-  videoCategoryId,
+  contentLanguage,
   signal,
 }: FetchSearchReelsOptions): Promise<FetchSearchReelsResult> {
   const apiKey = getYouTubeApiKey();
@@ -240,12 +179,18 @@ export async function fetchSearchReels({
     ['videoEmbeddable', 'true'],
     ['safeSearch', 'moderate'],
     ['regionCode', YOUTUBE_SEARCH_REGION_CODE],
-    ['relevanceLanguage', YOUTUBE_SEARCH_LANGUAGE],
     ['key', apiKey],
   ];
 
-  if (videoCategoryId) {
-    queryEntries.push(['videoCategoryId', videoCategoryId]);
+  // both -> omit relevanceLanguage; hindi -> hi; english -> en
+  if (contentLanguage === 'hindi') {
+    queryEntries.push(['relevanceLanguage', 'hi']);
+  } else if (contentLanguage === 'english') {
+    queryEntries.push(['relevanceLanguage', 'en']);
+  }
+
+  if (examFilter.videoCategoryId) {
+    queryEntries.push(['videoCategoryId', examFilter.videoCategoryId]);
   }
 
   const queryString = queryEntries
@@ -310,21 +255,31 @@ export async function fetchSearchReels({
 
     const title = decodeHtmlEntities(item.snippet?.title ?? '').trim();
     const author = decodeHtmlEntities(item.snippet?.channelTitle ?? '').trim();
+    const description = decodeHtmlEntities(item.snippet?.description ?? '').trim();
 
-    const reel: StudyReel = {
+    const candidate: StudyReel = {
       id: videoId,
       title,
       author,
       subject: subject ?? 'General',
-      filterId,
+      filterId: examFilter.id,
       thumbnailUrl: getYouTubeThumbnailUrl(videoId),
+      description,
     };
 
-    if (!isStudyContent(reel)) {
+    if (!isReelAllowed(candidate, examFilter, subject, contentLanguage)) {
       continue;
     }
 
-    items.push(reel);
+    // Store without description so AsyncStorage cache stays lean and UI never displays it
+    items.push({
+      id: candidate.id,
+      title: candidate.title,
+      author: candidate.author,
+      subject: candidate.subject,
+      filterId: candidate.filterId,
+      thumbnailUrl: candidate.thumbnailUrl,
+    });
   }
 
   return { ok: true, items };

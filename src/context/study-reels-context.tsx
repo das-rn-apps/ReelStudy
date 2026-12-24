@@ -22,6 +22,7 @@ import {
 import { getPacificDayKey } from '@/lib/youtube-config';
 import {
   AppSettings,
+  ContentLanguage,
   DEFAULT_SETTINGS,
   ExamFilter,
   getYouTubeThumbnailUrl,
@@ -181,6 +182,13 @@ function sanitizeHistory(value: unknown): WatchHistoryEntry[] {
     .slice(0, MAX_WATCH_HISTORY);
 }
 
+function sanitizeContentLanguage(value: unknown): ContentLanguage {
+  if (value === 'both' || value === 'hindi' || value === 'english') {
+    return value;
+  }
+  return DEFAULT_SETTINGS.contentLanguage;
+}
+
 function sanitizeSettings(value: unknown): AppSettings {
   if (typeof value !== 'object' || value === null) return DEFAULT_SETTINGS;
   const candidate = value as Partial<AppSettings>;
@@ -197,6 +205,7 @@ function sanitizeSettings(value: unknown): AppSettings {
       typeof candidate.darkMode === 'boolean'
         ? candidate.darkMode
         : DEFAULT_SETTINGS.darkMode,
+    contentLanguage: sanitizeContentLanguage(candidate.contentLanguage),
   };
 }
 
@@ -276,6 +285,7 @@ export interface StudyReelsContextValue {
   historyMeta: Record<string, HistoryMetaEntry>;
   settings: AppSettings;
   selectedExamFilter: ExamFilter;
+  selectedContentLanguage: ContentLanguage;
   apiCallsToday: number;
   hydrated: boolean;
   storageError: boolean;
@@ -287,6 +297,7 @@ export interface StudyReelsContextValue {
   removeHistoryItem: (videoId: string) => void;
   updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   setExamFilter: (filter: ExamFilter) => void;
+  setContentLanguage: (language: ContentLanguage) => void;
   refreshApiCallsToday: () => Promise<number>;
   recordApiCallAttempt: () => Promise<number>;
   latchDailyQuotaReached: () => Promise<void>;
@@ -523,6 +534,19 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
     void setJSON(STORAGE_KEYS.examFilter, filter.id);
   }, []);
 
+  const setContentLanguage = useCallback(
+    (language: ContentLanguage): void => {
+      if (stateRef.current.settings.contentLanguage === language) return;
+      const next: AppSettings = {
+        ...stateRef.current.settings,
+        contentLanguage: language,
+      };
+      dispatch({ type: 'SET_SETTINGS', payload: next });
+      void setJSON(STORAGE_KEYS.settings, next);
+    },
+    []
+  );
+
   const refreshApiCallsToday = useCallback(async (): Promise<number> => {
     const dayKey = getPacificDayKey();
     const raw = await getJSON<unknown>(getApiCallsStorageKey(dayKey));
@@ -604,6 +628,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       historyMeta: state.historyMeta,
       settings: state.settings,
       selectedExamFilter: state.selectedExamFilter,
+      selectedContentLanguage: state.settings.contentLanguage,
       apiCallsToday: state.apiCallsToday,
       hydrated: state.hydrated,
       storageError: state.storageError,
@@ -615,6 +640,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       removeHistoryItem,
       updateSetting,
       setExamFilter,
+      setContentLanguage,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,
@@ -643,6 +669,7 @@ export function StudyReelsProvider({ children }: { children: React.ReactNode }) 
       removeHistoryItem,
       updateSetting,
       setExamFilter,
+      setContentLanguage,
       refreshApiCallsToday,
       recordApiCallAttempt,
       latchDailyQuotaReached,

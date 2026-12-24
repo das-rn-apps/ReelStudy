@@ -20,7 +20,7 @@ interface ReelOverlayProps {
   videoId: string;
   title: string;
   author: string;
-  subject: Subject | 'General';
+  subject: Subject | string;
   durationLabel?: string;
   isLiked: boolean;
   isBookmarked: boolean;

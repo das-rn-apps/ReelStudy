@@ -103,6 +103,12 @@ export default function FilteredFeedScreen() {
         ? `${apiFeed.feedKey}:shuffle`
         : apiFeed.feedKey;
 
+  const contextLabel = isLocalMode
+    ? undefined
+    : subjectParam
+      ? `${selectedExamFilter.label} • ${subjectParam}`
+      : selectedExamFilter.label;
+
   return (
     <>
       <StatusBar style="light" />
@@ -117,6 +123,7 @@ export default function FilteredFeedScreen() {
         initialIndex={initialIndex}
         showBackButton
         overlayBottomInset={insets.bottom}
+        contextLabel={contextLabel}
         emptyTitle={
           isSavedMode
             ? 'No saved reels'
