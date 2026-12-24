@@ -42,7 +42,7 @@ interface ReelFeedProps {
 }
 
 const VIEWABILITY_CONFIG = {
-  itemVisiblePercentThreshold: 60,
+  itemVisiblePercentThreshold: 50,
 };
 
 function getEmptyStateForError(error: ApiFeedError): {
