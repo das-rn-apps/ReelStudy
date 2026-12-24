@@ -5,10 +5,11 @@ export const STORAGE_KEYS = {
   bookmarks: 'studyreels:bookmarks:v1',
   savedMeta: 'studyreels:savedMeta:v1',
   watchHistory: 'studyreels:watchHistory:v1',
+  historyMeta: 'studyreels:historyMeta:v1',
   settings: 'studyreels:settings:v1',
   examFilter: 'studyreels:examFilter:v1',
   oembedPrefix: 'studyreels:oembed:v1:',
-  apiFeedPrefix: 'studyreels:apifeed:v3:',
+  apiFeedPrefix: 'studyreels:apifeed:v4:',
   apiCallsPrefix: 'studyreels:apiCalls:v1:',
   apiQuotaLatchedPrefix: 'studyreels:apiQuotaLatched:v1:',
 } as const;

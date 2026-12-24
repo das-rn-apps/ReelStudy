@@ -5,7 +5,7 @@
     "scheme": "studyreels",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/das.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0A0A0A",
     "ios": {
@@ -15,7 +15,7 @@
     "android": {
       "package": "com.studyreels.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/das.png",
         "backgroundColor": "#0A0A0A"
       },
       "predictiveBackGestureEnabled": false
@@ -30,7 +30,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/das.png",
           "resizeMode": "contain",
           "backgroundColor": "#0A0A0A"
         }

@@ -1,6 +1,6 @@
 export const YOUTUBE_SEARCH_REGION_CODE = 'IN';
 export const YOUTUBE_SEARCH_LANGUAGE = 'en';
-export const YOUTUBE_SEARCH_MAX_RESULTS = 25;
+export const YOUTUBE_SEARCH_MAX_RESULTS = 50;
 export const YOUTUBE_DAILY_CALL_CEILING = 90;
 export const YOUTUBE_QUOTA_TIMEZONE = 'America/Los_Angeles';
 

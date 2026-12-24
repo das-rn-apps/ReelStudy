@@ -58,6 +58,21 @@ export default function SubjectsScreen() {
           </Text>
         </View>
 
+        <Pressable
+          onPress={() =>
+            router.push({ pathname: '/feed', params: { shuffle: '1' } })
+          }
+          accessibilityRole="button"
+          accessibilityLabel={`Shuffle reels for ${selectedExamFilter.label}`}
+          style={({ pressed }) => [
+            styles.shuffleButton,
+            { backgroundColor: colors.accent, opacity: pressed ? 0.84 : 1 },
+          ]}
+        >
+          <Ionicons name="shuffle-outline" size={20} color="#FFFFFF" />
+          <Text style={styles.shuffleButtonText}>Shuffle Reels</Text>
+        </Pressable>
+
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
           Class / Exam
         </Text>
@@ -130,7 +145,21 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  shuffleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH_TARGET + 4,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.xl,
     marginBottom: spacing.lg,
+  },
+  shuffleButtonText: {
+    ...typography.rowTitle,
+    color: '#FFFFFF',
   },
   title: {
     ...typography.screenTitle,

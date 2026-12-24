@@ -34,6 +34,10 @@ export interface WatchHistoryEntry {
   watchedAt: number;
 }
 
+export interface HistoryMetaEntry extends StudyReel {
+  watchedAt: number;
+}
+
 export interface AppSettings {
   autoplayNext: boolean;
   mutedStart: boolean;
