@@ -12,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState } from '@/components/empty-state';
 import { SubjectChip } from '@/components/subject-chip';
 import { useStudyReelsContext } from '@/context/study-reels-context';
@@ -41,6 +41,7 @@ function formatRelativeTime(timestamp: number): string {
 
 export default function SavedScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors } = useSettings();
   const {
     bookmarks,
@@ -325,7 +326,7 @@ export default function SavedScreen() {
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: colors.background }]}
-      edges={['top']}
+      edges={['top', 'left', 'right']}
     >
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
@@ -418,7 +419,10 @@ export default function SavedScreen() {
             data={bookmarks}
             keyExtractor={(id) => id}
             renderItem={renderSavedItem}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) + 24 },
+            ]}
             showsVerticalScrollIndicator={false}
           />
         )
@@ -436,7 +440,10 @@ export default function SavedScreen() {
           data={watchHistory}
           keyExtractor={(entry) => entry.id}
           renderItem={renderHistoryItem}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(insets.bottom, spacing.lg) + 24 },
+          ]}
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -450,7 +457,7 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     gap: spacing.md,
   },
@@ -485,7 +492,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: MIN_TOUCH_TARGET - 4,
+    minHeight: MIN_TOUCH_TARGET,
     borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -496,7 +503,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxxl,
     gap: spacing.md,
   },
   row: {

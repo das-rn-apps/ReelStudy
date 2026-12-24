@@ -3,9 +3,18 @@ export const SUBJECTS = [
   'Physics',
   'Chemistry',
   'Biology',
-  'Coding',
-  'History',
+  'Science',
+  'EVS',
   'English',
+  'Hindi',
+  'History',
+  'Geography',
+  'Polity',
+  'Economics',
+  'Computer',
+  'Coding',
+  'GK',
+  'Reasoning',
   'Exam Prep',
 ] as const;
 
@@ -18,7 +27,20 @@ export interface ExamFilter {
   videoCategoryId?: string;
 }
 
+export interface TopicFilter {
+  id: string;
+  label: string;
+  query: string;
+}
+
 export type ContentLanguage = 'both' | 'hindi' | 'english';
+
+export type BlockReason = 'not_interested' | 'embed_error';
+
+export interface BlockedVideoEntry {
+  reason: BlockReason;
+  at: number;
+}
 
 export interface StudyReel {
   /** 11-character YouTube video ID */
@@ -29,7 +51,7 @@ export interface StudyReel {
   filterId: string;
   durationLabel?: string;
   thumbnailUrl: string;
-  /** Mapped from snippet.description for matching only; never rendered in UI */
+  /** Mapped from snippet.description for matching/ranking only; never cached or rendered */
   description?: string;
 }
 

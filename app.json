@@ -3,7 +3,7 @@
     "name": "StudyReels",
     "slug": "studyreels",
     "scheme": "studyreels",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/das.png",
     "userInterfaceStyle": "dark",
@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "com.studyreels.app",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/das.png",
         "backgroundColor": "#0A0A0A"

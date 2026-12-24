@@ -1,6 +1,7 @@
 import {
   isReelAllowed,
   isStudyContent,
+  rankReels,
   STUDY_CONTENT_BLACKLIST,
 } from '@/lib/content-filter';
 import {
@@ -14,9 +15,10 @@ import {
   getYouTubeThumbnailUrl,
   StudyReel,
   Subject,
+  TopicFilter,
 } from '@/types/video';
 
-export { isStudyContent, STUDY_CONTENT_BLACKLIST };
+export { isStudyContent, rankReels, STUDY_CONTENT_BLACKLIST };
 
 interface YouTubeSearchErrorPayload {
   error?: {
@@ -67,7 +69,9 @@ export interface FetchSearchReelsOptions {
   query: string;
   examFilter: ExamFilter;
   subject?: Subject;
+  topic?: TopicFilter | null;
   contentLanguage: ContentLanguage;
+  blockedIds?: ReadonlySet<string>;
   signal?: AbortSignal;
 }
 
@@ -149,13 +153,16 @@ function classifyHttpError(
 
 /**
  * Calls YouTube Data API v3 search.list ONLY (no videos.list, no channels.list,
- * no pagination). Filters results via isReelAllowed before returning/caching.
+ * no pagination). Pipeline: dedupe -> isReelAllowed -> blockedIds filter ->
+ * rankReels -> strip description before returning/caching.
  */
 export async function fetchSearchReels({
   query,
   examFilter,
   subject,
+  topic: _topic,
   contentLanguage,
+  blockedIds,
   signal,
 }: FetchSearchReelsOptions): Promise<FetchSearchReelsResult> {
   const apiKey = getYouTubeApiKey();
@@ -243,7 +250,7 @@ export async function fetchSearchReels({
   }
 
   const seen = new Set<string>();
-  const items: StudyReel[] = [];
+  const allowedCandidates: StudyReel[] = [];
   const rawItems = Array.isArray(data.items) ? data.items : [];
 
   for (const item of rawItems) {
@@ -271,16 +278,24 @@ export async function fetchSearchReels({
       continue;
     }
 
-    // Store without description so AsyncStorage cache stays lean and UI never displays it
-    items.push({
-      id: candidate.id,
-      title: candidate.title,
-      author: candidate.author,
-      subject: candidate.subject,
-      filterId: candidate.filterId,
-      thumbnailUrl: candidate.thumbnailUrl,
-    });
+    if (blockedIds?.has(videoId)) {
+      continue;
+    }
+
+    allowedCandidates.push(candidate);
   }
+
+  const ranked = rankReels(allowedCandidates, examFilter, subject);
+
+  // Strip description before returning/caching so AsyncStorage stays lean and UI never displays it
+  const items: StudyReel[] = ranked.map((candidate) => ({
+    id: candidate.id,
+    title: candidate.title,
+    author: candidate.author,
+    subject: candidate.subject,
+    filterId: candidate.filterId,
+    thumbnailUrl: candidate.thumbnailUrl,
+  }));
 
   return { ok: true, items };
 }

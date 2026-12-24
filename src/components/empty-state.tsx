@@ -59,6 +59,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xxxl,
+    paddingVertical: spacing.xl,
     gap: spacing.md,
   },
   iconWrap: {

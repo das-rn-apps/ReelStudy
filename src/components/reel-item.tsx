@@ -54,6 +54,8 @@ interface ReelItemProps {
   onToggleBookmark: (videoId: string, snapshot?: StudyReel) => boolean;
   onVideoEnded: (index: number) => void;
   onWatchActive: (reel: StudyReel) => void;
+  onSkip: (index: number) => void;
+  onNotInterested?: (videoId: string, index: number) => void;
 }
 
 const PROGRESS_POLL_MS = 250; // ~4 Hz per Amendment E
@@ -210,6 +212,17 @@ function ReelPlayerSurface({
     }
   }, [ready, isMuted, player]);
 
+  // Pause cleanly when player unmounts (skip/block/scroll away/tab change)
+  useEffect(() => {
+    return () => {
+      try {
+        player.pause();
+      } catch {
+        // WebView already torn down
+      }
+    };
+  }, [player]);
+
   // Reset per-active-session flags when scrolling away
   useEffect(() => {
     if (!isActive) {
@@ -350,6 +363,8 @@ export const ReelItem = React.memo(function ReelItem({
   onToggleBookmark,
   onVideoEnded,
   onWatchActive,
+  onSkip,
+  onNotInterested,
 }: ReelItemProps) {
   const windowDims = useWindowDimensions();
   const viewportWidth = width > 0 ? width : windowDims.width;
@@ -552,6 +567,14 @@ export const ReelItem = React.memo(function ReelItem({
     Linking.openURL(getYouTubeWatchUrl(reel.id)).catch(() => undefined);
   }, [reel.id]);
 
+  const handleSkip = useCallback(() => {
+    onSkip(index);
+  }, [onSkip, index]);
+
+  const handleNotInterested = useCallback(() => {
+    onNotInterested?.(reel.id, index);
+  }, [onNotInterested, reel.id, index]);
+
   const composedGesture = useMemo(() => {
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
@@ -716,6 +739,18 @@ export const ReelItem = React.memo(function ReelItem({
                 <Ionicons name="logo-youtube" size={16} color="#FFFFFF" />
                 <Text style={styles.btnText}>Open on YouTube</Text>
               </Pressable>
+              <Pressable
+                onPress={handleSkip}
+                accessibilityRole="button"
+                accessibilityLabel="Skip to next video"
+                style={({ pressed }) => [
+                  styles.retryBtn,
+                  { opacity: pressed ? 0.78 : 1 },
+                ]}
+              >
+                <Ionicons name="play-skip-forward-outline" size={16} color="#FFFFFF" />
+                <Text style={styles.btnText}>Skip</Text>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -726,7 +761,7 @@ export const ReelItem = React.memo(function ReelItem({
         videoId={reel.id}
         title={meta.title}
         author={meta.author}
-        subject={contextLabel ?? (reel.subject || 'GENERAL')}
+        subject={(contextLabel ?? (reel.subject || 'GENERAL')).toUpperCase()}
         durationLabel={reel.durationLabel}
         isLiked={isLiked}
         isBookmarked={isBookmarked}
@@ -736,6 +771,7 @@ export const ReelItem = React.memo(function ReelItem({
         onToggleLike={handleLikeButton}
         onToggleBookmark={handleBookmarkButton}
         onToggleMute={handleToggleMute}
+        onNotInterested={onNotInterested ? handleNotInterested : undefined}
       />
 
       {/* Bottom-center "Tap to unmute" pill when muted-autoplay fallback or mutedStart is active */}
@@ -743,7 +779,7 @@ export const ReelItem = React.memo(function ReelItem({
         <View
           style={[
             styles.unmutePillContainer,
-            { bottom: Math.max(bottomInset, spacing.lg) + 112 },
+            { bottom: Math.max(bottomInset, spacing.lg) + 122 },
           ]}
           pointerEvents="box-none"
         >

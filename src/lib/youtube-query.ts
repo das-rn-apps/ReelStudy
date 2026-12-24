@@ -1,15 +1,24 @@
-import { ExamFilter, Subject } from '@/types/video';
+import { ExamFilter, Subject, TopicFilter } from '@/types/video';
 
 const MAX_QUERY_LENGTH = 200;
 
 export const SUBJECT_QUERY_TERMS: Record<Subject, string> = {
-  Math: 'maths mathematics algebra geometry',
+  Math: 'maths mathematics algebra geometry trigonometry',
   Physics: 'physics mechanics electricity optics',
-  Chemistry: 'chemistry organic chemistry',
-  Biology: 'biology botany zoology',
-  Coding: 'programming coding python javascript',
+  Chemistry: 'chemistry organic chemistry physical chemistry',
+  Biology: 'biology botany zoology life processes',
+  Science: 'science physics chemistry biology ncert science',
+  EVS: 'EVS environmental studies science primary school',
+  English: 'english grammar vocabulary comprehension',
+  Hindi: 'hindi vyakaran grammar nibandh साहित्य',
   History: 'history ancient medieval modern',
-  English: 'english grammar vocabulary',
+  Geography: 'geography earth climate resources map',
+  Polity: 'polity civics constitution parliament',
+  Economics: 'economics economy demand supply gdp',
+  Computer: 'computer fundamentals ms office internet networking',
+  Coding: 'programming coding python javascript',
+  GK: 'general knowledge current affairs static gk',
+  Reasoning: 'reasoning logical reasoning puzzle series',
   'Exam Prep': 'exam preparation previous year questions',
 };
 
@@ -49,8 +58,24 @@ export const NEGATIVE_QUERY_TERMS: readonly string[] = [
   '-grwm',
 ] as const;
 
+const PRIMARY_CLASS_IDS = new Set([
+  'class1',
+  'class2',
+  'class3',
+  'class4',
+  'class5',
+]);
+
 function getGenericTail(filterId: string): string {
-  if (filterId === 'jee' || filterId === 'neet' || filterId === 'upsc') {
+  if (PRIMARY_CLASS_IDS.has(filterId)) {
+    return 'lesson explained';
+  }
+  if (
+    filterId === 'jee' ||
+    filterId === 'neet' ||
+    filterId === 'upsc' ||
+    filterId === 'cuet'
+  ) {
     return 'lecture problem solving explained';
   }
   if (filterId === 'coding' || filterId === 'english') {
@@ -74,7 +99,8 @@ function dedupeTokens(raw: string): string {
 
 export function buildSearchQuery(
   examFilter: ExamFilter,
-  subject?: Subject
+  subject?: Subject,
+  topic?: TopicFilter | null
 ): string {
   const parts: string[] = [];
   if (examFilter.query.trim()) {
@@ -83,11 +109,14 @@ export function buildSearchQuery(
   if (subject) {
     parts.push(SUBJECT_QUERY_TERMS[subject]);
   }
+  if (topic?.query.trim()) {
+    parts.push(topic.query.trim());
+  }
   parts.push(getGenericTail(examFilter.id));
 
   let result = dedupeTokens(parts.join(' ')).slice(0, MAX_QUERY_LENGTH).trim();
 
-  // Append priority negative keywords in order, trimming the tail cleanly at token boundaries
+  // Append priority negative keywords in order, stopping cleanly at token boundaries
   for (const term of NEGATIVE_QUERY_TERMS) {
     const candidate = `${result} ${term}`;
     if (candidate.length > MAX_QUERY_LENGTH) {
@@ -102,4 +131,11 @@ export function buildSearchQuery(
 export function getSubjectCacheKey(subject?: Subject): string {
   if (!subject) return 'all';
   return subject.toLowerCase().replace(/\s+/g, '-');
+}
+
+export function getTopicCacheKey(topic?: TopicFilter | string | null): string {
+  if (!topic) return 'none';
+  const raw = typeof topic === 'string' ? topic : topic.id;
+  const trimmed = raw.trim().toLowerCase().replace(/\s+/g, '-');
+  return trimmed.length > 0 ? trimmed : 'none';
 }

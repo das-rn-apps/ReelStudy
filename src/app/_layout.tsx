@@ -17,11 +17,12 @@ function RootNavigator() {
 
   return (
     <>
+      {/* Expo SDK 58 / RN 0.88 enforces edge-to-edge; translucent/backgroundColor were removed from expo-status-bar */}
       <StatusBar style={colors.isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.background },
+          contentStyle: { backgroundColor: '#0A0A0A' },
         }}
       >
         <Stack.Screen name="(tabs)" />

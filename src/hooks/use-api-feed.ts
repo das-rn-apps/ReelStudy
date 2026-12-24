@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useNetworkStatus } from '@/hooks/use-network-status';
@@ -8,7 +8,11 @@ import {
   getPacificDayKey,
   YOUTUBE_DAILY_CALL_CEILING,
 } from '@/lib/youtube-config';
-import { buildSearchQuery, getSubjectCacheKey } from '@/lib/youtube-query';
+import {
+  buildSearchQuery,
+  getSubjectCacheKey,
+  getTopicCacheKey,
+} from '@/lib/youtube-query';
 import {
   getApiCallsStorageKey,
   getApiFeedStorageKey,
@@ -22,10 +26,12 @@ import {
   ExamFilter,
   StudyReel,
   Subject,
+  TopicFilter,
 } from '@/types/video';
 
 export interface UseApiFeedResult {
   videos: StudyReel[];
+  allBlocked: boolean;
   loading: boolean;
   error: ApiFeedError | null;
   fromCache: boolean;
@@ -45,18 +51,22 @@ function isValidCacheEntry(value: unknown): value is ApiFeedCacheEntry {
 }
 
 /**
- * Per-filter YouTube Data API v3 search feed hook.
+ * Per-filter YouTube Data API v3 search feed hook (v6 cache).
  * Enforces 6h/12h AsyncStorage caching, stale-while-revalidate, PT daily
- * quota ceiling (90/100), and AbortController cancellation on filter changes.
+ * quota ceiling (90/100), live blockedIds filtering, and AbortController
+ * cancellation on filter/subject/topic/language changes.
  */
 export function useApiFeed(
   examFilter: ExamFilter,
   subject?: Subject,
+  topic?: TopicFilter | null,
   enabled = true
 ): UseApiFeedResult {
   const {
     hydrated,
     selectedContentLanguage,
+    blockedIds,
+    feedRefreshNonce,
     recordApiCallAttempt,
     latchDailyQuotaReached,
     refreshApiCallsToday,
@@ -64,15 +74,18 @@ export function useApiFeed(
   const { isOffline } = useNetworkStatus();
 
   const subjectKey = getSubjectCacheKey(subject);
-  const feedKey = `${examFilter.id}:${subjectKey}:${selectedContentLanguage}`;
+  const topicKey = getTopicCacheKey(topic);
+  const baseFeedKey = `${examFilter.id}:${subjectKey}:${topicKey}:${selectedContentLanguage}`;
+  const feedKey = `${baseFeedKey}:${feedRefreshNonce}`;
   const storageKey = getApiFeedStorageKey(
     examFilter.id,
     subjectKey,
+    topicKey,
     selectedContentLanguage
   );
   const ttlMs = getCacheTtlMs(examFilter.id);
 
-  const [videos, setVideos] = useState<StudyReel[]>([]);
+  const [rawVideos, setRawVideos] = useState<StudyReel[]>([]);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [error, setError] = useState<ApiFeedError | null>(null);
   const [fromCache, setFromCache] = useState<boolean>(false);
@@ -86,6 +99,8 @@ export function useApiFeed(
   const hasVideosRef = useRef<boolean>(false);
   const isOfflineRef = useRef<boolean>(isOffline);
   isOfflineRef.current = isOffline;
+  const blockedIdsRef = useRef<ReadonlySet<string>>(blockedIds);
+  blockedIdsRef.current = blockedIds;
 
   const cancelInFlight = useCallback(() => {
     if (abortRef.current) {
@@ -104,12 +119,12 @@ export function useApiFeed(
 
       cancelInFlight();
 
-      // Clear immediately on filter/subject switch so old player unmounts cleanly
+      // Clear immediately on filter/subject/topic/language/refresh change so old player unmounts cleanly
       if (!isSameKey || (!options.isForegroundCheck && !options.isRetry)) {
         activeFeedKeyRef.current = targetFeedKey;
         lastFetchedAtRef.current = null;
         hasVideosRef.current = false;
-        setVideos([]);
+        setRawVideos([]);
         setFromCache(false);
         setCacheAgeMs(null);
         setError(null);
@@ -133,7 +148,7 @@ export function useApiFeed(
       if (hasCachedItems && validCache) {
         lastFetchedAtRef.current = validCache.fetchedAt;
         hasVideosRef.current = true;
-        setVideos(validCache.items);
+        setRawVideos(validCache.items);
         setFromCache(true);
         setCacheAgeMs(ageMs);
         setError(null);
@@ -158,7 +173,7 @@ export function useApiFeed(
       const apiKey = getYouTubeApiKey();
       if (!apiKey) {
         if (!hasCachedItems) {
-          setVideos([]);
+          setRawVideos([]);
           setFromCache(false);
           setCacheAgeMs(null);
           setError({
@@ -223,12 +238,14 @@ export function useApiFeed(
         setQuotaReached(true);
       }
 
-      const query = buildSearchQuery(examFilter, subject);
+      const query = buildSearchQuery(examFilter, subject, topic);
       const result = await fetchSearchReels({
         query,
         examFilter,
         subject,
+        topic,
         contentLanguage: selectedContentLanguage,
+        blockedIds: blockedIdsRef.current,
         signal: controller.signal,
       });
 
@@ -248,7 +265,7 @@ export function useApiFeed(
 
         lastFetchedAtRef.current = fetchedAt;
         hasVideosRef.current = result.items.length > 0;
-        setVideos(result.items);
+        setRawVideos(result.items);
         setFromCache(false);
         setCacheAgeMs(0);
         setError(null);
@@ -280,6 +297,7 @@ export function useApiFeed(
       ttlMs,
       examFilter,
       subject,
+      topic,
       selectedContentLanguage,
       cancelInFlight,
       recordApiCallAttempt,
@@ -288,7 +306,7 @@ export function useApiFeed(
     ]
   );
 
-  // Load whenever filter/subject/hydration changes
+  // Load whenever filter/subject/topic/language/refreshNonce/hydration changes
   useEffect(() => {
     if (!enabled) {
       cancelInFlight();
@@ -327,8 +345,20 @@ export function useApiFeed(
     void loadFeed({ isRetry: true });
   }, [loadFeed]);
 
+  // Subscribe to blockedIds so newly blocked items vanish immediately with zero API calls
+  const videos = useMemo(
+    () =>
+      blockedIds.size === 0
+        ? rawVideos
+        : rawVideos.filter((reel) => !blockedIds.has(reel.id)),
+    [rawVideos, blockedIds]
+  );
+
+  const allBlocked = rawVideos.length > 0 && videos.length === 0;
+
   return {
     videos,
+    allBlocked,
     loading,
     error,
     fromCache,

@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStudyReelsContext } from '@/context/study-reels-context';
 import { useSettings } from '@/hooks/use-settings';
 import { YOUTUBE_DAILY_CALL_CEILING } from '@/lib/youtube-config';
@@ -26,6 +26,7 @@ const LANGUAGE_OPTIONS: readonly { id: ContentLanguage; label: string }[] = [
 ] as const;
 
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const {
     settings,
     colors,
@@ -37,10 +38,12 @@ export default function SettingsScreen() {
   } = useSettings();
   const {
     apiCallsToday,
+    blockedCount,
     selectedContentLanguage,
     setContentLanguage,
     refreshApiCallsToday,
     clearApiCache,
+    clearBlockedVideos,
   } = useStudyReelsContext();
 
   useFocusEffect(
@@ -49,7 +52,7 @@ export default function SettingsScreen() {
     }, [refreshApiCallsToday])
   );
 
-  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const appVersion = Constants.expoConfig?.version ?? '1.1.0';
 
   const handleClearApiCache = useCallback(() => {
     Alert.alert(
@@ -73,6 +76,28 @@ export default function SettingsScreen() {
     );
   }, [clearApiCache]);
 
+  const handleClearBlocked = useCallback(() => {
+    Alert.alert(
+      'Clear blocked videos?',
+      'Videos you marked as Not interested may appear in future feeds again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear blocked',
+          style: 'destructive',
+          onPress: () => {
+            void clearBlockedVideos().then(() => {
+              Alert.alert(
+                'Blocked list cleared',
+                'All hidden videos can appear in your feed again.'
+              );
+            });
+          },
+        },
+      ]
+    );
+  }, [clearBlockedVideos]);
+
   const handleClearHistory = useCallback(() => {
     clearWatchHistory().then(() => {
       Alert.alert(
@@ -85,7 +110,7 @@ export default function SettingsScreen() {
   const handleClearAll = useCallback(() => {
     Alert.alert(
       'Clear all saved data?',
-      'This will remove your likes, bookmarks, watch history, preferences, exam filter, and API cache from this device.',
+      'This will remove your likes, bookmarks, watch history, blocked videos, preferences, exam filter, onboarding state, and API cache from this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -102,10 +127,13 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: colors.background }]}
-      edges={['top']}
+      edges={['top', 'left', 'right']}
     >
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, spacing.lg) + 24 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
@@ -138,7 +166,7 @@ export default function SettingsScreen() {
         ) : null}
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Playback & Display
+          Playback
         </Text>
         <View
           style={[
@@ -187,14 +215,18 @@ export default function SettingsScreen() {
               accessibilityLabel="Muted start"
             />
           </View>
+        </View>
 
-          <View
-            style={[
-              styles.settingRow,
-              styles.rowDivider,
-              { borderTopColor: colors.border },
-            ]}
-          >
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Appearance
+        </Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.settingRow}>
             <View style={styles.settingText}>
               <Text style={[styles.rowTitle, { color: colors.textPrimary }]}>
                 Dark mode
@@ -263,7 +295,7 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          API Cache &amp; Quota
+          Data &amp; Quota
         </Text>
         <View
           style={[
@@ -307,24 +339,62 @@ export default function SettingsScreen() {
               Clear API cache
             </Text>
           </Pressable>
-        </View>
 
-        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Local Data
-        </Text>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
+          <View
+            style={[
+              styles.actionRow,
+              styles.rowDivider,
+              { borderTopColor: colors.border },
+            ]}
+            accessibilityRole="text"
+            accessibilityLabel={`Blocked videos: ${blockedCount}`}
+          >
+            <Ionicons
+              name="eye-off-outline"
+              size={20}
+              color={colors.textPrimary}
+            />
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}
+            >
+              Blocked videos: {blockedCount}
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={handleClearBlocked}
+            disabled={blockedCount === 0}
+            accessibilityRole="button"
+            accessibilityLabel="Clear blocked videos"
+            style={({ pressed }) => [
+              styles.actionRow,
+              styles.rowDivider,
+              {
+                borderTopColor: colors.border,
+                opacity: blockedCount === 0 ? 0.45 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name="refresh-outline"
+              size={20}
+              color={colors.textPrimary}
+            />
+            <Text
+              style={[styles.rowTitle, { color: colors.textPrimary, flex: 1 }]}
+            >
+              Clear blocked videos
+            </Text>
+          </Pressable>
+
           <Pressable
             onPress={handleClearHistory}
             accessibilityRole="button"
             accessibilityLabel="Clear watch history"
             style={({ pressed }) => [
               styles.actionRow,
-              { opacity: pressed ? 0.72 : 1 },
+              styles.rowDivider,
+              { borderTopColor: colors.border, opacity: pressed ? 0.72 : 1 },
             ]}
           >
             <Ionicons
@@ -395,8 +465,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xxxl,
+    paddingTop: spacing.md,
     gap: spacing.md,
   },
   header: {
